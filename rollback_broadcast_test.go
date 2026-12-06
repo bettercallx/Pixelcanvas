@@ -27,7 +27,7 @@ func TestRollbackBroadcastReachesAllWebSocketClients(t *testing.T) {
 	}
 
 	// Start the Hub and Redis broadcaster.
-	hub := NewHub()
+	hub := NewHub(0)
 	go hub.Run()
 
 	bc, err := NewBroadcaster("global", rdb, hub, resolver.Observe)

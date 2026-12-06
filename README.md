@@ -27,7 +27,7 @@ go test ./...                     # uses in-memory miniredis
 TEST_REDIS_ADDR=localhost:6390 go test ./...   # same tests on a real, throwaway Redis (they FLUSHDB it)
 ```
 
-Config is via env vars: `PORT`, `SERVER_ID`, `REDIS_ADDR`, `MAX_CHUNKS`, `CHUNK_POLICY` (adjacent|free), `BROADCAST_MODE` (global), `CONFLICT_MODE` (sequencer|lww).
+Config is via env vars: `PORT`, `SERVER_ID`, `REDIS_ADDR`, `MAX_CHUNKS`, `CHUNK_POLICY` (adjacent|free), `BROADCAST_MODE` (global), `CONFLICT_MODE` (sequencer|lww), `BROADCAST_BATCH_MS` (0 = send each event at once; >0 = each client gets one `{"type":"batch","events":[...]}` frame per interval).
 
 ## Conflict resolution
 
@@ -51,12 +51,14 @@ Two servers can write the same pixel at once. Redis applies them in one order, b
 go run ./cmd/loadtest -servers ws://localhost:8080/ws,ws://localhost:8081/ws -clients 200 -rate 1 -duration 30s
 go run ./cmd/loadtest -hot 1 ...            # every write hits one pixel (worst-case contention)
 go run ./cmd/loadtest -json out.json -csv series.csv ...
+go run ./cmd/loadtest -rollback-at 4s -redis localhost:6379 ...   # undo everything drawn in the first 4s, mid-test
 ```
 
 - Clients are spread round-robin across `-servers`. Writes go anywhere in `-region` (default chunk 0,0), or only to `-hot` pixels.
 - Reports echo latency (sender gets its own pixel back), delivery latency (any client gets it), writes/s, deliveries/s, disconnects/reconnects, and convergence. `not_echoed` counts writes that never came back: rejected as stale in lww mode, or lost.
 - `-csv` writes per-second sent/echoed/received/connected, which is useful for watching recovery when a server is killed.
-- With `-reconnect` (on by default), a dropped client moves to the next server and reloads the region over HTTP.
+- With `-reconnect` (on by default), a dropped client moves to the next server and reloads the region over HTTP. Clients also reload when they get a `rollback` message.
+- Handles batched broadcasts and reports events per frame.
 - Exits with status 2 if any client didn't converge. Raise `ulimit -n` for large `-clients`.
 
 ## API

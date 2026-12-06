@@ -85,7 +85,7 @@ func (c *simClient) readLoop(ctx context.Context) {
 				c.lastReadErr.Store(err.Error())
 				break
 			}
-			c.handle(raw)
+			c.handle(ctx, raw)
 		}
 
 		c.lt.connected.Add(-1)
@@ -123,7 +123,7 @@ func (c *simClient) reconnect(ctx context.Context) bool {
 	return false
 }
 
-// resync replaces the view with the region read over HTTP, since events were missed while disconnected
+// resync replaces the view with the region read over HTTP (after a reconnect or a rollback)
 func (c *simClient) resync(ctx context.Context) error {
 	snap, err := fetchRegion(ctx, c.lt.httpBase(c.server), c.lt.cfg.region)
 	if err != nil {
@@ -149,19 +149,33 @@ func (c *simClient) colorAt(p point) string {
 	return ""
 }
 
-func (c *simClient) handle(raw []byte) {
-	var ev pixel
-	if err := json.Unmarshal(raw, &ev); err != nil {
+func (c *simClient) handle(ctx context.Context, raw []byte) {
+	var msg struct {
+		pixel
+		Events []json.RawMessage `json:"events"`
+	}
+	if err := json.Unmarshal(raw, &msg); err != nil {
 		return
 	}
-	switch ev.Type {
+	switch msg.Type {
+	case "pixel":
+		c.applyPixel(msg.pixel)
+	case "batch":
+		c.lt.stats.batches.Add(1)
+		for _, e := range msg.Events {
+			c.handle(ctx, e)
+		}
+	case "rollback":
+		c.lt.stats.rollbacksSeen.Add(1)
+		if err := c.resync(ctx); err != nil {
+			c.lt.logf("client %d resync after rollback: %v", c.id, err)
+		}
 	case "error":
 		c.lt.stats.serverErrors.Add(1)
-		return
-	case "pixel":
-	default:
-		return
 	}
+}
+
+func (c *simClient) applyPixel(ev pixel) {
 	now := time.Now()
 	c.lt.stats.received.Add(1)
 	c.received.Add(1)
