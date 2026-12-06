@@ -46,7 +46,12 @@ func NewCanvas(ctx context.Context, rdb *redis.Client, maxChunks int) (*Canvas, 
 }
 
 func (c *Canvas) IsOpen(ctx context.Context, cc ChunkCoord) (bool, error) {
-	return c.rdb.SIsMember(ctx, chunksSetKey, cc.member()).Result()
+	version, err := activeVersion(ctx, c.rdb)
+	if err != nil {
+		return false, fmt.Errorf("get active canvas version: %w", err)
+	}
+
+	return c.rdb.SIsMember(ctx, versionChunksKey(version), cc.member()).Result()
 }
 
 // GetChunk returns the RGB bytes of one chunk
