@@ -43,6 +43,22 @@ Two servers can write the same pixel at once. Redis applies them in one order, b
 - `GET /api/chunk/:cx/:cy` returns `X-Canvas-Seq`. In sequencer mode, a client that loads a chunk should ignore pixel events with `seq` at or below that number, because they're already in the bytes.
 - Rollback in lww mode: pixels it restores need fresh stamps, bigger than the ones stored, or the restore writes will be dropped.
 
+## Load testing
+
+`cmd/loadtest` opens many WebSocket clients, has each draw at a fixed rate, then checks that every client's canvas matches Redis.
+
+```
+go run ./cmd/loadtest -servers ws://localhost:8080/ws,ws://localhost:8081/ws -clients 200 -rate 1 -duration 30s
+go run ./cmd/loadtest -hot 1 ...            # every write hits one pixel (worst-case contention)
+go run ./cmd/loadtest -json out.json -csv series.csv ...
+```
+
+- Clients are spread round-robin across `-servers`. Writes go anywhere in `-region` (default chunk 0,0), or only to `-hot` pixels.
+- Reports echo latency (sender gets its own pixel back), delivery latency (any client gets it), writes/s, deliveries/s, disconnects/reconnects, and convergence. `not_echoed` counts writes that never came back: rejected as stale in lww mode, or lost.
+- `-csv` writes per-second sent/echoed/received/connected, which is useful for watching recovery when a server is killed.
+- With `-reconnect` (on by default), a dropped client moves to the next server and reloads the region over HTTP.
+- Exits with status 2 if any client didn't converge. Raise `ulimit -n` for large `-clients`.
+
 ## API
 
 | | |
