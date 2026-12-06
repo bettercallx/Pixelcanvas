@@ -2,12 +2,22 @@
 // c.Send is only written to and closed inside Run(), so a send can never hit a closed channel
 package main
 
+import (
+	"bytes"
+	"time"
+)
+
+const maxBatchEvents = 500 // flush early so one frame stays small
+
 type Hub struct {
 	clients    map[*Client]struct{}
 	Broadcast  chan []byte // messages to send to every client on this server
 	Register   chan *Client
 	Unregister chan *Client
 	direct     chan directMessage // messages for a single client, see SendTo
+
+	batchInterval time.Duration // 0: send each broadcast at once; >0: one {"type":"batch"} frame per interval
+	pending       [][]byte
 }
 
 type directMessage struct {
@@ -15,17 +25,24 @@ type directMessage struct {
 	msg    []byte
 }
 
-func NewHub() *Hub {
+func NewHub(batchInterval time.Duration) *Hub {
 	return &Hub{
-		clients:    make(map[*Client]struct{}),
-		Broadcast:  make(chan []byte, 256),
-		Register:   make(chan *Client),
-		Unregister: make(chan *Client),
-		direct:     make(chan directMessage, 64),
+		batchInterval: batchInterval,
+		clients:       make(map[*Client]struct{}),
+		Broadcast:     make(chan []byte, 256),
+		Register:      make(chan *Client),
+		Unregister:    make(chan *Client),
+		direct:        make(chan directMessage, 64),
 	}
 }
 
 func (h *Hub) Run() {
+	var flush <-chan time.Time // nil (never fires) when batching is off
+	if h.batchInterval > 0 {
+		t := time.NewTicker(h.batchInterval)
+		defer t.Stop()
+		flush = t.C
+	}
 	for {
 		select {
 		case c := <-h.Register:
@@ -38,9 +55,17 @@ func (h *Hub) Run() {
 			}
 
 		case msg := <-h.Broadcast:
-			for c := range h.clients {
-				h.deliver(c, msg)
+			if h.batchInterval == 0 {
+				h.deliverAll(msg)
+				continue
 			}
+			h.pending = append(h.pending, msg)
+			if len(h.pending) >= maxBatchEvents {
+				h.flushBatch()
+			}
+
+		case <-flush:
+			h.flushBatch()
 
 		case d := <-h.direct:
 			// the client may have left while the message was queued
@@ -49,6 +74,25 @@ func (h *Hub) Run() {
 			}
 		}
 	}
+}
+
+func (h *Hub) deliverAll(msg []byte) {
+	for c := range h.clients {
+		h.deliver(c, msg)
+	}
+}
+
+// flushBatch wraps the pending messages as {"type":"batch","events":[...]} in arrival order
+func (h *Hub) flushBatch() {
+	if len(h.pending) == 0 {
+		return
+	}
+	var b bytes.Buffer
+	b.WriteString(`{"type":"batch","events":[`)
+	b.Write(bytes.Join(h.pending, []byte(",")))
+	b.WriteString("]}")
+	h.pending = h.pending[:0]
+	h.deliverAll(b.Bytes())
 }
 
 // SendTo queues a message for one client (e.g. an error reply).

@@ -10,6 +10,7 @@
 // server -> browser: {"type":"pixel","x":10,"y":-3,"color":"#ff8800","user_id":"...","timestamp":...,"seq":42}
 //                    (lww mode sends "lamport" and "server_id" instead of "seq"; apply only if Supersedes)
 //                    {"type":"chunk_added","cx":1,"cy":0}
+//                    {"type":"batch","events":[...]} when BROADCAST_BATCH_MS > 0: the messages above, in order
 //                    {"type":"error","message":"chunk is not open"}
 //
 // pixel flow: readPump -> handleMessage -> resolver.Apply -> broadcaster.Publish

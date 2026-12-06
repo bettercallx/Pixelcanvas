@@ -14,6 +14,7 @@ type Config struct {
 	ChunkPolicy   string // new chunks added mode: adjacent or free
 	BroadcastMode string // cross-server broadcast mode: global (sharded in phase 2)
 	ConflictMode  string // sequencer or lww
+	BatchMS       int    // 0: broadcast each event at once; >0: batch broadcasts per client every BatchMS
 }
 
 func LoadConfig() Config {
@@ -26,6 +27,7 @@ func LoadConfig() Config {
 		ChunkPolicy:   getEnv("CHUNK_POLICY", "adjacent"),
 		BroadcastMode: getEnv("BROADCAST_MODE", "global"),
 		ConflictMode:  getEnv("CONFLICT_MODE", "sequencer"),
+		BatchMS:       getEnvInt("BROADCAST_BATCH_MS", 0),
 	}
 }
 

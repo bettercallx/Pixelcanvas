@@ -5,9 +5,11 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/csv"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -21,6 +23,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/redis/go-redis/v9"
 )
 
 const chunkSize = 64
@@ -44,6 +48,9 @@ type config struct {
 	jsonOut   string
 	csvOut    string
 	verbose   bool
+
+	rollbackAt time.Duration // >0: roll back to the start of the test this long into drawing
+	redisAddr  string        // read to find the rollback target
 }
 
 type sentKey struct {
@@ -58,6 +65,7 @@ type sentInfo struct {
 
 type stats struct {
 	sent, sendErrors, echoed, received, serverErrors, disconnects, reconnects atomic.Int64
+	batches, rollbacksSeen                                                    atomic.Int64
 	echoLat, deliveryLat, reconnectLat                                        Histogram
 }
 
@@ -110,6 +118,8 @@ func parseFlags() config {
 	flag.StringVar(&c.jsonOut, "json", "", "write the summary as JSON to this file")
 	flag.StringVar(&c.csvOut, "csv", "", "write a per-second time series to this file")
 	flag.BoolVar(&c.verbose, "v", false, "log per-client errors")
+	flag.DurationVar(&c.rollbackAt, "rollback-at", 0, "if >0, roll back everything drawn so far at this point in the test (needs -redis)")
+	flag.StringVar(&c.redisAddr, "redis", "", "Redis address, used to find the rollback target")
 	flag.Parse()
 
 	c.servers = strings.Split(servers, ",")
@@ -120,6 +130,9 @@ func parseFlags() config {
 	c.region = r
 	if c.clients <= 0 || c.rate <= 0 {
 		log.Fatal("-clients and -rate must be > 0")
+	}
+	if c.rollbackAt > 0 && c.redisAddr == "" {
+		log.Fatal("-rollback-at needs -redis")
 	}
 	return c
 }
@@ -192,6 +205,20 @@ func (lt *loadTest) run() (*result, error) {
 	log.Printf("drawing for %s (%.1f px/s per client, hot=%d)", lt.cfg.duration, lt.cfg.rate, lt.cfg.hot)
 	drawCtx, stopDrawing := context.WithTimeout(ctx, lt.cfg.duration)
 	defer stopDrawing()
+	var rb *rollbackResult
+	var rbDone chan struct{}
+	if lt.cfg.rollbackAt > 0 {
+		target, err := latestEventID(ctx, lt.cfg.redisAddr)
+		if err != nil {
+			return nil, err
+		}
+		rb, rbDone = &rollbackResult{Target: target}, make(chan struct{})
+		go func() {
+			defer close(rbDone)
+			time.Sleep(lt.cfg.rollbackAt)
+			lt.rollback(ctx, rb)
+		}()
+	}
 	var wg sync.WaitGroup
 	start := time.Now()
 	for _, c := range clients {
@@ -203,6 +230,9 @@ func (lt *loadTest) run() (*result, error) {
 	}
 	wg.Wait()
 	drawTime := time.Since(start)
+	if rbDone != nil {
+		<-rbDone
+	}
 
 	log.Printf("waiting for in-flight messages (up to %s)", lt.cfg.settle)
 	settled := lt.waitQuiet(lt.cfg.settle, time.Second)
@@ -217,6 +247,7 @@ func (lt *loadTest) run() (*result, error) {
 	}
 	res := lt.result(connectTime, drawTime, series.stop(), conv)
 	res.Settled = settled
+	res.Rollback = rb
 	return res, nil
 }
 
@@ -412,23 +443,26 @@ type result struct {
 		Hot      int      `json:"hot_pixels"`
 		Region   region   `json:"region"`
 	} `json:"config"`
-	ConnectSeconds float64        `json:"connect_seconds"`
-	Sent           int64          `json:"sent"`
-	SendErrors     int64          `json:"send_errors"`
-	Echoed         int64          `json:"echoed"`
-	NotEchoed      int64          `json:"not_echoed"` // lost, rejected as stale (lww), or errored
-	Received       int64          `json:"received"`
-	ServerErrors   int64          `json:"server_errors"`
-	Disconnects    int64          `json:"disconnects"`
-	Reconnects     int64          `json:"reconnects"`
-	WritesPerSec   float64        `json:"writes_per_sec"`
-	DeliveredPerS  float64        `json:"deliveries_per_sec"`
-	EchoLatency    LatencySummary `json:"echo_latency"`     // sender sends -> sender gets it back
-	DeliveryLat    LatencySummary `json:"delivery_latency"` // sender sends -> any client gets it
-	ReconnectLat   LatencySummary `json:"reconnect_latency"`
-	Settled        bool           `json:"settled"` // false: still receiving when -settle ran out
-	Convergence    convergence    `json:"convergence"`
-	Series         []sample       `json:"series"`
+	ConnectSeconds float64         `json:"connect_seconds"`
+	Sent           int64           `json:"sent"`
+	SendErrors     int64           `json:"send_errors"`
+	Echoed         int64           `json:"echoed"`
+	NotEchoed      int64           `json:"not_echoed"` // lost, rejected as stale (lww), or errored
+	Received       int64           `json:"received"`
+	ServerErrors   int64           `json:"server_errors"`
+	Disconnects    int64           `json:"disconnects"`
+	Reconnects     int64           `json:"reconnects"`
+	WritesPerSec   float64         `json:"writes_per_sec"`
+	DeliveredPerS  float64         `json:"deliveries_per_sec"`
+	EchoLatency    LatencySummary  `json:"echo_latency"`     // sender sends -> sender gets it back
+	DeliveryLat    LatencySummary  `json:"delivery_latency"` // sender sends -> any client gets it
+	ReconnectLat   LatencySummary  `json:"reconnect_latency"`
+	Batches        int64           `json:"batches"`        // batch frames received (server BROADCAST_BATCH_MS > 0)
+	RollbacksSeen  int64           `json:"rollbacks_seen"` // rollback messages received, summed over clients
+	Rollback       *rollbackResult `json:"rollback,omitempty"`
+	Settled        bool            `json:"settled"` // false: still receiving when -settle ran out
+	Convergence    convergence     `json:"convergence"`
+	Series         []sample        `json:"series"`
 }
 
 func (lt *loadTest) result(connect, draw time.Duration, series []sample, conv convergence) *result {
@@ -442,6 +476,8 @@ func (lt *loadTest) result(connect, draw time.Duration, series []sample, conv co
 		ServerErrors:   s.serverErrors.Load(),
 		Disconnects:    s.disconnects.Load(),
 		Reconnects:     s.reconnects.Load(),
+		Batches:        s.batches.Load(),
+		RollbacksSeen:  s.rollbacksSeen.Load(),
 		WritesPerSec:   float64(s.sent.Load()) / draw.Seconds(),
 		DeliveredPerS:  float64(s.received.Load()) / draw.Seconds(),
 		EchoLatency:    s.echoLat.Summary(),
@@ -472,6 +508,13 @@ func (r *result) print(w io.Writer) {
 		r.Sent, r.Echoed, r.NotEchoed, r.SendErrors, r.ServerErrors)
 	fmt.Fprintf(w, "rate      %.0f writes/s, %.0f deliveries/s\n", r.WritesPerSec, r.DeliveredPerS)
 	fmt.Fprintf(w, "conns     disconnects=%d reconnects=%d\n", r.Disconnects, r.Reconnects)
+	if r.Batches > 0 {
+		fmt.Fprintf(w, "batches   %d frames, %.1f events per frame\n", r.Batches, float64(r.Received)/float64(r.Batches))
+	}
+	if rb := r.Rollback; rb != nil {
+		fmt.Fprintf(w, "rollback  target=%s status=%d took=%.0fms seen_by=%d clients %s\n",
+			rb.Target, rb.Status, rb.DurationMs, r.RollbacksSeen, rb.Error)
+	}
 	fmt.Fprintln(w, "latency")
 	lat("echo", r.EchoLatency)
 	lat("delivery", r.DeliveryLat)
@@ -500,4 +543,47 @@ func (r *result) writeCSV(path string) error {
 	}
 	w.Flush()
 	return w.Error()
+}
+
+// ---- rollback
+
+type rollbackResult struct {
+	Target     string  `json:"target"`
+	Status     int     `json:"status"`
+	DurationMs float64 `json:"duration_ms"`
+	Error      string  `json:"error,omitempty"`
+}
+
+// latestEventID is the newest entry in the event log; rolling back to it undoes everything after
+func latestEventID(ctx context.Context, addr string) (string, error) {
+	rdb := redis.NewClient(&redis.Options{Addr: addr})
+	defer rdb.Close()
+	msgs, err := rdb.XRevRangeN(ctx, "canvas:events", "+", "-", 1).Result()
+	if err != nil {
+		return "", fmt.Errorf("read rollback target: %w", err)
+	}
+	if len(msgs) == 0 {
+		return "", errors.New("event log is empty; draw something before using -rollback-at")
+	}
+	return msgs[0].ID, nil
+}
+
+func (lt *loadTest) rollback(ctx context.Context, rb *rollbackResult) {
+	log.Printf("rolling back to %s", rb.Target)
+	body, _ := json.Marshal(map[string]string{"target_id": rb.Target})
+	req, _ := http.NewRequestWithContext(ctx, "POST", lt.httpBase(0)+"/api/rollback", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	start := time.Now()
+	resp, err := http.DefaultClient.Do(req)
+	rb.DurationMs = ms(time.Since(start))
+	if err != nil {
+		rb.Error = err.Error()
+		return
+	}
+	defer resp.Body.Close()
+	rb.Status = resp.StatusCode
+	if resp.StatusCode != http.StatusOK {
+		msg, _ := io.ReadAll(resp.Body)
+		rb.Error = strings.TrimSpace(string(msg))
+	}
 }

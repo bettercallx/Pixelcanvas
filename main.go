@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"log"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/redis/go-redis/v9"
@@ -38,7 +39,7 @@ func main() {
 		log.Fatal(err)
 	}
 
-	hub := NewHub()
+	hub := NewHub(time.Duration(cfg.BatchMS) * time.Millisecond)
 	go hub.Run()
 
 	bc, err := NewBroadcaster(cfg.BroadcastMode, rdb, hub, resolver.Observe)
@@ -53,8 +54,8 @@ func main() {
 	r := gin.Default()
 	srv.Routes(r)
 
-	log.Printf("server %s listening on :%s (redis=%s chunk_policy=%s broadcast=%s conflict=%s max_chunks=%d)",
-		cfg.ServerID, cfg.Port, cfg.RedisAddr, cfg.ChunkPolicy, cfg.BroadcastMode, resolver.Name(), cfg.MaxChunks)
+	log.Printf("server %s listening on :%s (redis=%s chunk_policy=%s broadcast=%s conflict=%s batch_ms=%d max_chunks=%d)",
+		cfg.ServerID, cfg.Port, cfg.RedisAddr, cfg.ChunkPolicy, cfg.BroadcastMode, resolver.Name(), cfg.BatchMS, cfg.MaxChunks)
 	if err := r.Run(":" + cfg.Port); err != nil {
 		log.Fatal(err)
 	}
