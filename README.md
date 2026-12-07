@@ -29,6 +29,16 @@ TEST_REDIS_ADDR=localhost:6390 go test ./...   # same tests on a real, throwaway
 
 Config is via env vars: `PORT`, `SERVER_ID`, `REDIS_ADDR`, `MAX_CHUNKS`, `CHUNK_POLICY` (adjacent|free), `BROADCAST_MODE` (global), `CONFLICT_MODE` (sequencer|lww), `BROADCAST_BATCH_MS` (0 = send each event at once; >0 = each client gets one `{"type":"batch","events":[...]}` frame per interval).
 
+## Run with Docker (Redis + N servers + Nginx)
+
+```
+docker compose up --build --scale server=4  # Nginx on :80, one CPU per server
+CONFLICT_MODE=lww BROADCAST_BATCH_MS=50 docker compose up --build --scale server=2
+go run ./cmd/loadtest -servers ws://localhost/ws -clients 200
+```
+
+Run `docker stop redis` first if the Redis from "Run locally" is up.
+
 ## Conflict resolution
 
 Two servers can write the same pixel at once. Redis applies them in one order, but each server publishes its own event, so clients can get the two messages in the opposite order. Every pixel event carries an ordering stamp, and **clients keep a pixel event only if it supersedes the one they have** (`Supersedes` in `conflict.go`):
