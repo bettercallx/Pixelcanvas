@@ -39,6 +39,10 @@ go run ./cmd/loadtest -servers ws://localhost/ws -clients 200
 
 Run `docker stop redis` first if the Redis from "Run locally" is up.
 
+## Deployment
+
+see [infra/README.md](infra/README.md)
+
 ## Conflict resolution
 
 Two servers can write the same pixel at once. Redis applies them in one order, but each server publishes its own event, so clients can get the two messages in the opposite order. Every pixel event carries an ordering stamp, and **clients keep a pixel event only if it supersedes the one they have** (`Supersedes` in `conflict.go`):

@@ -1,2 +1,5 @@
 note.md
+.terraform/
+*.tfstate*
+*.tfvars
 Pixelcanvas
