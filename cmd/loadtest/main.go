@@ -27,7 +27,7 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-const chunkSize = 64
+var chunkSize int // read from the server's GET /api/config in main
 
 type region struct{ X0, Y0, W, H int }
 
@@ -81,6 +81,14 @@ type loadTest struct {
 func main() {
 	cfg := parseFlags()
 	lt := &loadTest{cfg: cfg}
+	n, err := fetchChunkSize(lt.httpBase(0))
+	if err != nil {
+		log.Fatalf("read chunk size: %v", err)
+	}
+	chunkSize = n
+	if lt.cfg.region.W == 0 { // no -region: the whole first chunk
+		lt.cfg.region = region{0, 0, chunkSize, chunkSize}
+	}
 	lt.pickHotPixels()
 	res, err := lt.run()
 	if err != nil {
@@ -112,7 +120,7 @@ func parseFlags() config {
 	flag.DurationVar(&c.duration, "duration", 30*time.Second, "how long clients draw")
 	flag.DurationVar(&c.settle, "settle", 30*time.Second, "max wait for in-flight messages before checking convergence")
 	flag.IntVar(&c.hot, "hot", 0, "if >0, all writes go to this many pixels (1 = worst-case contention)")
-	flag.StringVar(&reg, "region", "0,0,64,64", "x0,y0,w,h area to draw in; must be inside open chunks")
+	flag.StringVar(&reg, "region", "", "x0,y0,w,h area to draw in; must be inside open chunks (default: chunk 0,0)")
 	flag.Int64Var(&c.seed, "seed", 1, "random seed")
 	flag.BoolVar(&c.reconnect, "reconnect", true, "reconnect dropped clients to the next server")
 	flag.StringVar(&c.jsonOut, "json", "", "write the summary as JSON to this file")
@@ -123,11 +131,13 @@ func parseFlags() config {
 	flag.Parse()
 
 	c.servers = strings.Split(servers, ",")
-	var r region
-	if _, err := fmt.Sscanf(reg, "%d,%d,%d,%d", &r.X0, &r.Y0, &r.W, &r.H); err != nil || r.W <= 0 || r.H <= 0 {
-		log.Fatalf("bad -region %q", reg)
+	if reg != "" { // empty: main fills in chunk 0,0 once it knows the chunk size
+		var r region
+		if _, err := fmt.Sscanf(reg, "%d,%d,%d,%d", &r.X0, &r.Y0, &r.W, &r.H); err != nil || r.W <= 0 || r.H <= 0 {
+			log.Fatalf("bad -region %q", reg)
+		}
+		c.region = r
 	}
-	c.region = r
 	if c.clients <= 0 || c.rate <= 0 {
 		log.Fatal("-clients and -rate must be > 0")
 	}
@@ -165,6 +175,27 @@ func (lt *loadTest) target(rng *rand.Rand) point {
 // every write gets a different color (until 2^24 writes), so an echo identifies its send
 func (lt *loadTest) nextColor() string {
 	return fmt.Sprintf("#%06x", lt.colorSeq.Add(1)&0xffffff)
+}
+
+func fetchChunkSize(base string) (int, error) {
+	resp, err := http.Get(base + "/api/config")
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return 0, fmt.Errorf("GET /api/config: HTTP %d", resp.StatusCode)
+	}
+	var cfg struct {
+		ChunkSize int `json:"chunk_size"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&cfg); err != nil {
+		return 0, err
+	}
+	if cfg.ChunkSize <= 0 {
+		return 0, fmt.Errorf("GET /api/config: bad chunk_size %d", cfg.ChunkSize)
+	}
+	return cfg.ChunkSize, nil
 }
 
 // ws://host:port/ws -> http://host:port

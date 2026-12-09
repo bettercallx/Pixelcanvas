@@ -1,4 +1,6 @@
 // HTTP endpoints
+// GET  /                    frontend: web/index.html, assets under /static
+// GET  /api/config          canvas settings              -> {"chunk_size":16}
 // GET  /api/chunks          list open chunks             -> [{"cx":0,"cy":0}, ...]
 // GET  /api/chunk/:cx/:cy   raw RGB bytes of one chunk   -> application/octet-stream, chunkBytes long
 //                           header X-Canvas-Seq: global seq at read time
@@ -67,11 +69,19 @@ type Server struct {
 }
 
 func (s *Server) Routes(r *gin.Engine) {
+	r.StaticFile("/", "./web/index.html")
+	r.Static("/static", "./web")
+	r.GET("/api/config", s.getConfig)
 	r.GET("/api/chunks", s.listChunks)
 	r.GET("/api/chunk/:cx/:cy", s.getChunk)
 	r.POST("/api/chunks", s.addChunk)
 	r.POST("/api/rollback", s.rollbackCanvas)
 	r.GET("/ws", s.serveWS)
+}
+
+// clients read ChunkSize here instead of hardcoding it
+func (s *Server) getConfig(c *gin.Context) {
+	c.JSON(http.StatusOK, gin.H{"chunk_size": ChunkSize})
 }
 
 func (s *Server) listChunks(c *gin.Context) {

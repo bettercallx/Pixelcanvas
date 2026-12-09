@@ -9,6 +9,7 @@ RUN CGO_ENABLED=0 go build -o /pixelcanvas .
 
 FROM alpine:3.20
 COPY --from=build /pixelcanvas /pixelcanvas
+COPY web /web
 
 EXPOSE 8080
 ENTRYPOINT ["/pixelcanvas"]

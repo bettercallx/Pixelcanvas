@@ -42,6 +42,12 @@ func NewCanvas(ctx context.Context, rdb *redis.Client, maxChunks int) (*Canvas, 
 		return nil, fmt.Errorf("initialize canvas version: %w", err)
 	}
 
+	// chunks in Redis keep the size they were created with
+	if data, err := c.GetChunk(ctx, ChunkCoord{0, 0}); err == nil && len(data) != chunkBytes {
+		return nil, fmt.Errorf("redis holds %d-byte chunks but ChunkSize %d needs %d; flush Redis after changing ChunkSize",
+			len(data), ChunkSize, chunkBytes)
+	}
+
 	return c, nil
 }
 

@@ -43,7 +43,7 @@ func initializeCanvasVersion(ctx context.Context, rdb *redis.Client) error {
 		ctx,
 		rdb,
 		[]string{activeVersionKey, chunksSetKey, versionCounterKey},
-		initialVersion,
+		initialVersion, whiteChunk,
 	).Text()
 	return err
 }
@@ -195,6 +195,7 @@ var initializeCanvasVersionScript = redis.NewScript(`
 local activeKey = KEYS[1]
 local legacyChunksKey = KEYS[2]
 local version = ARGV[1]
+local white = ARGV[2] -- one all-white chunk, sized by ChunkSize in Go
 
 local active = redis.call('GET', activeKey)
 if active then
@@ -232,8 +233,7 @@ end
 
 if #members == 0 then
   -- Fresh canvas: initialize the origin chunk as white.
-  redis.call('SET', 'canvas:v' .. version .. ':chunk:0:0',
-    string.rep(string.char(255), 64 * 64 * 3))
+  redis.call('SET', 'canvas:v' .. version .. ':chunk:0:0', white)
   redis.call('SADD', newChunksKey, '0:0')
 else
   -- Move the existing open-chunk set and chunk data into version 1.
