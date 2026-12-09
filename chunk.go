@@ -9,7 +9,9 @@ import (
 )
 
 const (
-	ChunkSize     = 64 // 64x64 pixels per chunk
+	// ChunkSize is the only place the chunk size is set: the browser and the load tester read it
+	// from GET /api/config. Changing it needs an empty Redis, stored chunks keep their old size.
+	ChunkSize     = 16 // 16x16 pixels per chunk
 	bytesPerPixel = 3  // R, G, B
 	chunkBytes    = ChunkSize * ChunkSize * bytesPerPixel
 )

@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PixelCanvas</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <canvas id="board"></canvas>
+
+  <header class="hud">
+    <span class="title">PixelCanvas</span>
+    <span id="status" class="status" data-state="connecting">connecting</span>
+    <span id="coords" class="coords"></span>
+  </header>
+
+  <!-- swatches are added by app.js before the custom color picker -->
+  <nav id="palette" class="palette">
+    <label class="swatch custom" title="Custom color">
+      <input id="custom" type="color" value="#ff8800">
+    </label>
+  </nav>
+
+  <div id="toast" class="toast" role="status"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

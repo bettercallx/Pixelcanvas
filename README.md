@@ -6,7 +6,7 @@ A distributed collaborative pixel canvas
 
 ![System Architecture](Assets/architecture.png)
 
-The canvas is infinite, split into 64×64 chunks. Each chunk is one Redis key (3 bytes RGB per pixel).
+The canvas is infinite, split into square chunks (`ChunkSize` in `chunk.go`, 16×16; the browser and load tester read it from `GET /api/config`). Each chunk is one Redis key (3 bytes RGB per pixel).
 
 ### Pixel flow
 

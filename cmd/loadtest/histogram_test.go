@@ -36,6 +36,7 @@ func TestHistogramEmpty(t *testing.T) {
 }
 
 func TestRegionSnapColor(t *testing.T) {
+	chunkSize = 16 // main reads it from the server; any size works here
 	data := make([]byte, chunkSize*chunkSize*3)
 	// pixel (-1,-1) is the last pixel of chunk (-1,-1)
 	copy(data[len(data)-3:], []byte{0x12, 0x34, 0x56})

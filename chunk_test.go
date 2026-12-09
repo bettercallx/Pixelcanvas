@@ -21,7 +21,9 @@ func TestFloorDiv(t *testing.T) {
 }
 
 func TestLocate(t *testing.T) {
-	last := int64(chunkBytes - bytesPerPixel) // offset of pixel (63,63) inside a chunk
+	n := ChunkSize
+	last := int64(chunkBytes - bytesPerPixel) // offset of pixel (n-1,n-1) inside a chunk
+	edge := int64((n - 1) * bytesPerPixel)    // offset of the last pixel in the first row
 	tests := []struct {
 		x, y       int
 		wantChunk  ChunkCoord
@@ -30,12 +32,12 @@ func TestLocate(t *testing.T) {
 		{0, 0, ChunkCoord{0, 0}, 0},
 		{1, 0, ChunkCoord{0, 0}, 3},             // next pixel in the row
 		{0, 1, ChunkCoord{0, 0}, ChunkSize * 3}, // next row
-		{63, 63, ChunkCoord{0, 0}, last},
-		{64, 0, ChunkCoord{1, 0}, 0},
-		{-1, 0, ChunkCoord{-1, 0}, 63 * 3}, // right edge of the chunk to the left
+		{n - 1, n - 1, ChunkCoord{0, 0}, last},
+		{n, 0, ChunkCoord{1, 0}, 0},
+		{-1, 0, ChunkCoord{-1, 0}, edge}, // right edge of the chunk to the left
 		{-1, -1, ChunkCoord{-1, -1}, last},
-		{-64, 0, ChunkCoord{-1, 0}, 0},
-		{-65, 0, ChunkCoord{-2, 0}, 63 * 3},
+		{-n, 0, ChunkCoord{-1, 0}, 0},
+		{-n - 1, 0, ChunkCoord{-2, 0}, edge},
 	}
 	for _, tt := range tests {
 		gotChunk, gotOffset := locate(tt.x, tt.y)
