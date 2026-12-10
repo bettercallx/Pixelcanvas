@@ -80,6 +80,7 @@ func (s *Server) Routes(r *gin.Engine) {
 	r.POST("/api/chunks", s.addChunk)
 	r.POST("/api/rollback", s.rollbackCanvas)
 	r.GET("/ws", s.serveWS)
+	r.GET("/metrics", metricsHandler())
 }
 
 // clients read ChunkSize here instead of hardcoding it
@@ -240,21 +241,27 @@ func (s *Server) handleMessage(c *Client, raw []byte) {
 		ctx, cancel := context.WithTimeout(context.Background(), redisTimeout)
 		defer cancel()
 
+		start := time.Now()
 		ev, err := s.resolver.Apply(ctx, ev)
+		observeSince(redisLatency.WithLabelValues("apply"), start)
 		if err != nil {
 			switch {
 			case errors.Is(err, ErrStaleWrite):
 				// the winning write is already being broadcast
+				writes.WithLabelValues("stale").Inc()
 			case errors.Is(err, ErrChunkNotOpen) ||
 				errors.Is(err, ErrInvalidColor) ||
 				errors.Is(err, ErrRollbackInProgress):
+				writes.WithLabelValues("rejected").Inc()
 				s.sendError(c, err.Error())
 			default:
+				writes.WithLabelValues("error").Inc()
 				log.Printf("Apply from %s: %v", c.ID, err)
 				s.sendError(c, "server error")
 			}
 			return
 		}
+		writes.WithLabelValues("applied").Inc()
 
 		out, _ := json.Marshal(pixelMessage{Type: "pixel", PixelEvent: ev})
 		cc, _ := locate(ev.X, ev.Y)
@@ -274,7 +281,9 @@ func (s *Server) publishSaved(cc ChunkCoord, msg []byte) error {
 	var err error
 	for attempt := 0; attempt < publishAttempts; attempt++ {
 		ctx, cancel := context.WithTimeout(context.Background(), redisTimeout)
+		start := time.Now()
 		err = s.bc.Publish(ctx, cc, msg)
+		observeSince(redisLatency.WithLabelValues("publish"), start)
 		cancel()
 		if err == nil {
 			return nil
