@@ -3,3 +3,5 @@ note.md
 *.tfstate*
 *.tfvars
 Pixelcanvas
+experiments/bin/
+results/logs/

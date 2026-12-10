@@ -48,6 +48,7 @@ type config struct {
 	jsonOut   string
 	csvOut    string
 	verbose   bool
+	sample    time.Duration // time series interval
 
 	rollbackAt time.Duration // >0: roll back to the start of the test this long into drawing
 	redisAddr  string        // read to find the rollback target
@@ -124,7 +125,8 @@ func parseFlags() config {
 	flag.Int64Var(&c.seed, "seed", 1, "random seed")
 	flag.BoolVar(&c.reconnect, "reconnect", true, "reconnect dropped clients to the next server")
 	flag.StringVar(&c.jsonOut, "json", "", "write the summary as JSON to this file")
-	flag.StringVar(&c.csvOut, "csv", "", "write a per-second time series to this file")
+	flag.StringVar(&c.csvOut, "csv", "", "write the time series to this file")
+	flag.DurationVar(&c.sample, "sample", time.Second, "time series interval")
 	flag.BoolVar(&c.verbose, "v", false, "log per-client errors")
 	flag.DurationVar(&c.rollbackAt, "rollback-at", 0, "if >0, roll back everything drawn so far at this point in the test (needs -redis)")
 	flag.StringVar(&c.redisAddr, "redis", "", "Redis address, used to find the rollback target")
@@ -140,6 +142,9 @@ func parseFlags() config {
 	}
 	if c.clients <= 0 || c.rate <= 0 {
 		log.Fatal("-clients and -rate must be > 0")
+	}
+	if c.sample <= 0 {
+		log.Fatal("-sample must be > 0")
 	}
 	if c.rollbackAt > 0 && c.redisAddr == "" {
 		log.Fatal("-rollback-at needs -redis")
@@ -419,14 +424,16 @@ func (lt *loadTest) checkConvergence(ctx context.Context, clients []*simClient) 
 	return conv, nil
 }
 
-// ---- per-second time series
+// ---- time series
 
+// sample covers one -sample interval; rates are per second
 type sample struct {
-	Second    int   `json:"second"`
-	Sent      int64 `json:"sent"`
-	Echoed    int64 `json:"echoed"`
-	Received  int64 `json:"received"`
-	Connected int64 `json:"connected"`
+	T           float64 `json:"t"` // seconds since drawing started, at the end of the interval
+	Sent        float64 `json:"sent"`
+	Echoed      float64 `json:"echoed"`
+	Received    float64 `json:"received"`
+	Disconnects int64   `json:"disconnects"` // in this interval
+	Connected   int64   `json:"connected"`
 }
 
 type seriesRecorder struct {
@@ -437,22 +444,32 @@ type seriesRecorder struct {
 
 func (lt *loadTest) startSeries(ctx context.Context) *seriesRecorder {
 	s := &seriesRecorder{done: make(chan struct{})}
+	every := lt.cfg.sample
 	go func() {
 		defer close(s.done)
-		tick := time.NewTicker(time.Second)
+		tick := time.NewTicker(every)
 		defer tick.Stop()
-		var prevSent, prevEcho, prevRecv int64
-		for sec := 1; ; sec++ {
+		start := time.Now()
+		var prevSent, prevEcho, prevRecv, prevDisc int64
+		perSec := func(d int64) float64 { return float64(d) / every.Seconds() }
+		for {
 			select {
 			case <-ctx.Done():
 				return
 			case <-tick.C:
 			}
-			sent, echo, recv := lt.stats.sent.Load(), lt.stats.echoed.Load(), lt.stats.received.Load()
+			sent, echo, recv, disc := lt.stats.sent.Load(), lt.stats.echoed.Load(), lt.stats.received.Load(), lt.stats.disconnects.Load()
 			s.mu.Lock()
-			s.samples = append(s.samples, sample{sec, sent - prevSent, echo - prevEcho, recv - prevRecv, lt.connected.Load()})
+			s.samples = append(s.samples, sample{
+				T:           time.Since(start).Seconds(),
+				Sent:        perSec(sent - prevSent),
+				Echoed:      perSec(echo - prevEcho),
+				Received:    perSec(recv - prevRecv),
+				Disconnects: disc - prevDisc,
+				Connected:   lt.connected.Load(),
+			})
 			s.mu.Unlock()
-			prevSent, prevEcho, prevRecv = sent, echo, recv
+			prevSent, prevEcho, prevRecv, prevDisc = sent, echo, recv, disc
 		}
 	}()
 	return s
@@ -567,10 +584,11 @@ func (r *result) writeCSV(path string) error {
 	}
 	defer f.Close()
 	w := csv.NewWriter(f)
-	w.Write([]string{"second", "sent", "echoed", "received", "connected"})
+	w.Write([]string{"t", "sent", "echoed", "received", "disconnects", "connected"})
+	f64 := func(v float64) string { return strconv.FormatFloat(v, 'f', 2, 64) }
 	for _, s := range r.Series {
-		w.Write([]string{strconv.Itoa(s.Second), strconv.FormatInt(s.Sent, 10),
-			strconv.FormatInt(s.Echoed, 10), strconv.FormatInt(s.Received, 10), strconv.FormatInt(s.Connected, 10)})
+		w.Write([]string{f64(s.T), f64(s.Sent), f64(s.Echoed), f64(s.Received),
+			strconv.FormatInt(s.Disconnects, 10), strconv.FormatInt(s.Connected, 10)})
 	}
 	w.Flush()
 	return w.Error()
