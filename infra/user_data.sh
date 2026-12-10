@@ -19,4 +19,4 @@ git clone --branch ${branch} ${repo_url} /home/ec2-user/Pixelcanvas
 chown -R ec2-user:ec2-user /home/ec2-user/Pixelcanvas
 
 cd /home/ec2-user/Pixelcanvas
-docker compose up -d --build --scale server=${servers}
+docker compose --profile monitoring up -d --build --scale server=${servers}

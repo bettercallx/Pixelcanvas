@@ -39,6 +39,23 @@ go run ./cmd/loadtest -servers ws://localhost/ws -clients 200
 
 Run `docker stop redis` first if the Redis from "Run locally" is up.
 
+## Metrics
+
+`docker compose --profile monitoring up --build --scale server=2` also starts Prometheus (:9090) and
+Grafana (:3000, Prometheus already added as a data source). On EC2 the profile is on by default.
+
+Each server serves `/metrics` (blocked at Nginx). Every series has a `server_id` label.
+
+| metric | what |
+|---|---|
+| `pixelcanvas_connections` | open WebSockets |
+| `pixelcanvas_writes_total{result}` | pixel writes: `applied`, `stale` (lww lost to a newer write), `rejected`, `error` |
+| `pixelcanvas_broadcast_delay_seconds` | write accepted (on any server) to queued for this server's clients; 1 ms resolution |
+| `pixelcanvas_redis_seconds{op}` | Redis latency for `apply` (the write) and `publish` |
+| `pixelcanvas_messages_sent_total` | frames queued to clients |
+| `pixelcanvas_batch_events` | events per batch frame |
+| `pixelcanvas_slow_clients_dropped_total` | clients dropped for a full send buffer |
+
 ## Deployment
 
 see [infra/README.md](infra/README.md)

@@ -12,6 +12,7 @@ import (
 func main() {
 	cfg := LoadConfig()
 	ctx := context.Background()
+	registerMetrics(cfg.ServerID)
 
 	// fail fast if Redis is unreachable
 	rdb := redis.NewClient(&redis.Options{Addr: cfg.RedisAddr})

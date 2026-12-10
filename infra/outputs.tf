@@ -23,3 +23,7 @@ output "loadgen_ssh" {
 output "loadgen_ip" {
   value = var.loadgen ? aws_instance.loadgen[0].public_ip : null
 }
+
+output "grafana_url" {
+  value = "http://${aws_instance.pixelcanvas.public_ip}:3000"
+}

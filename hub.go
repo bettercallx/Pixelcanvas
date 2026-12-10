@@ -47,6 +47,7 @@ func (h *Hub) Run() {
 		select {
 		case c := <-h.Register:
 			h.clients[c] = struct{}{}
+			connections.Inc()
 
 		case c := <-h.Unregister:
 			// a slow client may already be removed
@@ -56,6 +57,7 @@ func (h *Hub) Run() {
 
 		case msg := <-h.Broadcast:
 			if h.batchInterval == 0 {
+				observeBroadcastDelay(msg)
 				h.deliverAll(msg)
 				continue
 			}
@@ -77,6 +79,7 @@ func (h *Hub) Run() {
 }
 
 func (h *Hub) deliverAll(msg []byte) {
+	messagesSent.Add(float64(len(h.clients)))
 	for c := range h.clients {
 		h.deliver(c, msg)
 	}
@@ -87,6 +90,10 @@ func (h *Hub) flushBatch() {
 	if len(h.pending) == 0 {
 		return
 	}
+	for _, m := range h.pending {
+		observeBroadcastDelay(m)
+	}
+	batchEvents.Observe(float64(len(h.pending)))
 	var b bytes.Buffer
 	b.WriteString(`{"type":"batch","events":[`)
 	b.Write(bytes.Join(h.pending, []byte(",")))
@@ -106,12 +113,20 @@ func (h *Hub) deliver(c *Client, msg []byte) {
 	select {
 	case c.Send <- msg:
 	default:
+		slowClientsDropped.Inc()
 		h.remove(c)
 	}
 }
 
 // deletes the client and closes Send, making the writePump exit
 func (h *Hub) remove(c *Client) {
+	connections.Dec()
 	delete(h.clients, c)
 	close(c.Send)
+}
+
+func observeBroadcastDelay(msg []byte) {
+	if t, ok := acceptedAt(msg); ok {
+		observeSince(broadcastDelay, t)
+	}
 }

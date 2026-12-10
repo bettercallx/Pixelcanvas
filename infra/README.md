@@ -27,3 +27,5 @@ CONFLICT_MODE=lww docker compose up -d --build --scale server=2   # change confi
 `terraform apply` also starts a second instance, the load generator, for running
 `experiments/run.sh` inside AWS; see [experiments/README.md](../experiments/README.md#on-aws-numbers-for-the-report).
 Skip it with `-var="loadgen=false"`.
+
+Grafana is at the `grafana_url` output (port 3000, open only to `my_ip`).

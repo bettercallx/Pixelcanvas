@@ -34,6 +34,14 @@ resource "aws_security_group" "pixelcanvas" {
   }
 
   ingress {
+    description = "Grafana"
+    from_port   = 3000
+    to_port     = 3000
+    protocol    = "tcp"
+    cidr_blocks = [var.my_ip]
+  }
+
+  ingress {
     description = "Redis: redis-cli and loadtest -rollback-at"
     from_port   = 6379
     to_port     = 6379
