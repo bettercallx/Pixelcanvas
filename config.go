@@ -15,6 +15,7 @@ type Config struct {
 	BroadcastMode string // cross-server broadcast mode: global (sharded in phase 2)
 	ConflictMode  string // sequencer or lww
 	BatchMS       int    // 0: broadcast each event at once; >0: batch broadcasts per client every BatchMS
+	PrometheusURL string // base URL of Prometheus for GET /api/stats, e.g. http://prometheus:9090; empty disables it
 }
 
 func LoadConfig() Config {
@@ -28,6 +29,7 @@ func LoadConfig() Config {
 		BroadcastMode: getEnv("BROADCAST_MODE", "global"),
 		ConflictMode:  getEnv("CONFLICT_MODE", "sequencer"),
 		BatchMS:       getEnvInt("BROADCAST_BATCH_MS", 0),
+		PrometheusURL: getEnv("PROMETHEUS_URL", ""),
 	}
 }
 

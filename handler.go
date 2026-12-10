@@ -5,6 +5,7 @@
 // GET  /api/chunk/:cx/:cy   raw RGB bytes of one chunk   -> application/octet-stream, chunkBytes long
 //                           header X-Canvas-Seq: global seq at read time
 // POST /api/chunks          open a chunk {"cx":1,"cy":0} -> 201 / 403 not allowed / 409 already open / 507 max chunks
+// GET  /api/stats           live numbers from Prometheus -> see Stats in stats.go; 503 if PROMETHEUS_URL is unset or Prometheus is down
 // GET  /ws                  websocket upgrade
 //
 // WebSocket messages (JSON, always with "type")
@@ -69,6 +70,7 @@ type Server struct {
 	hub      *Hub
 	bc       Broadcaster
 	rollback *ReverseUndoRollback
+	stats    *StatsService // nil when PROMETHEUS_URL is not set
 }
 
 func (s *Server) Routes(r *gin.Engine) {
@@ -79,6 +81,7 @@ func (s *Server) Routes(r *gin.Engine) {
 	r.GET("/api/chunk/:cx/:cy", s.getChunk)
 	r.POST("/api/chunks", s.addChunk)
 	r.POST("/api/rollback", s.rollbackCanvas)
+	r.GET("/api/stats", s.getStats)
 	r.GET("/ws", s.serveWS)
 	r.GET("/metrics", metricsHandler())
 }
@@ -86,6 +89,21 @@ func (s *Server) Routes(r *gin.Engine) {
 // clients read ChunkSize here instead of hardcoding it
 func (s *Server) getConfig(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"chunk_size": ChunkSize})
+}
+
+func (s *Server) getStats(c *gin.Context) {
+	if s.stats == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": ErrStatsDisabled.Error(), "disabled": true})
+		return
+	}
+	st, err := s.stats.Get()
+	if err != nil {
+		log.Printf("stats: %v", err)
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Prometheus is not answering"})
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	c.JSON(http.StatusOK, st)
 }
 
 func (s *Server) listChunks(c *gin.Context) {
