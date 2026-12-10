@@ -19,6 +19,7 @@ services:
       REDIS_ADDR: redis:6379
       CONFLICT_MODE: ${CONFLICT_MODE:-sequencer}
       BROADCAST_BATCH_MS: ${BROADCAST_BATCH_MS:-0}
+      PROMETHEUS_URL: http://prometheus:9090 # for /api/stats; answers 503 unless started with --profile monitoring
       # SERVER_ID defaults to the container hostname, unique per replica
     depends_on:
       redis:
@@ -49,7 +50,7 @@ services:
       - server
 
   grafana:
-    image: grafana/grafana:12.1.0
+    image: grafana/grafana:12.2.0
     profiles: [monitoring]
     ports:
       - "3000:3000"

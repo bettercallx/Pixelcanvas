@@ -51,7 +51,7 @@ func main() {
 		log.Fatal(err)
 	}
 
-	srv := &Server{canvas: canvas, resolver: resolver, policy: policy, hub: hub, bc: bc, rollback: rollback}
+	srv := &Server{canvas: canvas, resolver: resolver, policy: policy, hub: hub, bc: bc, rollback: rollback, stats: NewStatsService(cfg.PrometheusURL)}
 	r := gin.Default()
 	srv.Routes(r)
 

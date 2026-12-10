@@ -1,0 +1,7 @@
+apiVersion: 1
+providers:
+  - name: pixelcanvas
+    type: file
+    allowUiUpdates: true # edit in the UI to experiment; copy the JSON back into the repo to keep changes
+    options:
+      path: /etc/grafana/provisioning/dashboards # the JSON files next to this one

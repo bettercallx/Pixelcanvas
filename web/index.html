@@ -13,6 +13,7 @@
     <span class="title">PixelCanvas</span>
     <span id="status" class="status" data-state="connecting">connecting</span>
     <span id="coords" class="coords"></span>
+    <button id="stats-toggle" class="hud-btn" aria-expanded="false" aria-controls="stats">Stats</button>
   </header>
 
   <!-- swatches are added by app.js before the custom color picker -->
@@ -22,8 +23,12 @@
     </label>
   </nav>
 
+  <!-- live numbers from Prometheus via /api/stats; filled in by stats.js while open -->
+  <aside id="stats" class="stats" hidden aria-label="Live server stats"></aside>
+
   <div id="toast" class="toast" role="status"></div>
 
   <script src="/static/app.js"></script>
+  <script src="/static/stats.js"></script>
 </body>
 </html>

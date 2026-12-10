@@ -56,6 +56,12 @@ Each server serves `/metrics` (blocked at Nginx). Every series has a `server_id`
 | `pixelcanvas_batch_events` | events per batch frame |
 | `pixelcanvas_slow_clients_dropped_total` | clients dropped for a full send buffer |
 
+### Live stats panel
+
+The **Stats** button (top left of the page) opens a panel with players online, pixels/s, frames/s, p50/p95/p99 latencies, write results and a per-server table, refreshed every 2 s while it is open.
+
+Browsers can't read `/metrics` (blocked at Nginx, one replica each), so `GET /api/stats` asks Prometheus (`PROMETHEUS_URL`, set to `http://prometheus:9090` in `docker-compose.yml`) and returns one JSON summary, cached for 1 s however many tabs are open. Without `--profile monitoring` it answers 503 and the panel says how to start Prometheus. Locally: `PROMETHEUS_URL=http://localhost:9090 go run .`. Queries are in `stats.go`.
+
 ## Deployment
 
 see [infra/README.md](infra/README.md)
