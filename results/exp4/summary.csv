@@ -1,0 +1,3 @@
+mode,runs,writes_per_sec,deliveries_per_sec,p50_ms,p95_ms,p99_ms,not_echoed_pct,converged,disconnects,reconnect_p50_ms,events_per_frame
+lww,3,400,79607,29.01,110.77,156.69,0.39,600/600,100,149.4,1
+sequencer,3,400,79649,61.69,225.89,312.22,0.33,600/600,100,123.2,1

@@ -1,0 +1,233 @@
+{
+  "config": {
+    "servers": [
+      "ws://172.31.4.232/ws"
+    ],
+    "clients": 200,
+    "rate_per_client": 3,
+    "duration": "20s",
+    "hot_pixels": 0,
+    "region": {
+      "X0": 0,
+      "Y0": 0,
+      "W": 16,
+      "H": 16
+    }
+  },
+  "connect_seconds": 0.097298517,
+  "sent": 12000,
+  "send_errors": 0,
+  "echoed": 12000,
+  "not_echoed": 0,
+  "received": 2400000,
+  "server_errors": 0,
+  "disconnects": 0,
+  "reconnects": 0,
+  "writes_per_sec": 599.9776021161398,
+  "deliveries_per_sec": 119995.52042322796,
+  "echo_latency": {
+    "count": 12000,
+    "mean_ms": 6.512117,
+    "p50_ms": 6.195846,
+    "p95_ms": 12.46206,
+    "p99_ms": 18.953236,
+    "max_ms": 29.148978
+  },
+  "delivery_latency": {
+    "count": 2400000,
+    "mean_ms": 6.532666,
+    "p50_ms": 7.125223,
+    "p95_ms": 12.46206,
+    "p99_ms": 18.953236,
+    "max_ms": 36.232199
+  },
+  "reconnect_latency": {
+    "count": 0,
+    "mean_ms": 0,
+    "p50_ms": 0,
+    "p95_ms": 0,
+    "p99_ms": 0,
+    "max_ms": 0
+  },
+  "batches": 754300,
+  "rollbacks_seen": 0,
+  "settled": true,
+  "convergence": {
+    "all_converged": true,
+    "clients_checked": 200,
+    "clients_converged": 200,
+    "pixels_written": 256,
+    "wrong_pixels": 0,
+    "missing_pixels": 0
+  },
+  "series": [
+    {
+      "t": 1.000023552,
+      "sent": 600,
+      "echoed": 596,
+      "received": 119259,
+      "disconnects": 0,
+      "connected": 200
+    },
+    {
+      "t": 2.000018159,
+      "sent": 600,
+      "echoed": 601,
+      "received": 120074,
+      "disconnects": 0,
+      "connected": 200
+    },
+    {
+      "t": 3.000090643,
+      "sent": 600,
+      "echoed": 601,
+      "received": 120126,
+      "disconnects": 0,
+      "connected": 200
+    },
+    {
+      "t": 4.000004562,
+      "sent": 600,
+      "echoed": 600,
+      "received": 119979,
+      "disconnects": 0,
+      "connected": 200
+    },
+    {
+      "t": 5.000060271,
+      "sent": 600,
+      "echoed": 600,
+      "received": 120032,
+      "disconnects": 0,
+      "connected": 200
+    },
+    {
+      "t": 6.000012921,
+      "sent": 600,
+      "echoed": 600,
+      "received": 120003,
+      "disconnects": 0,
+      "connected": 200
+    },
+    {
+      "t": 7.00001938,
+      "sent": 600,
+      "echoed": 598,
+      "received": 119827,
+      "disconnects": 0,
+      "connected": 200
+    },
+    {
+      "t": 8.000262834,
+      "sent": 600,
+      "echoed": 600,
+      "received": 119908,
+      "disconnects": 0,
+      "connected": 200
+    },
+    {
+      "t": 9.000123366,
+      "sent": 600,
+      "echoed": 600,
+      "received": 119995,
+      "disconnects": 0,
+      "connected": 200
+    },
+    {
+      "t": 10.000014953,
+      "sent": 600,
+      "echoed": 600,
+      "received": 120117,
+      "disconnects": 0,
+      "connected": 200
+    },
+    {
+      "t": 11.000027483,
+      "sent": 600,
+      "echoed": 601,
+      "received": 120008,
+      "disconnects": 0,
+      "connected": 200
+    },
+    {
+      "t": 12.000502939,
+      "sent": 600,
+      "echoed": 599,
+      "received": 119892,
+      "disconnects": 0,
+      "connected": 200
+    },
+    {
+      "t": 13.000252054,
+      "sent": 600,
+      "echoed": 600,
+      "received": 120004,
+      "disconnects": 0,
+      "connected": 200
+    },
+    {
+      "t": 14.000023001,
+      "sent": 600,
+      "echoed": 600,
+      "received": 120028,
+      "disconnects": 0,
+      "connected": 200
+    },
+    {
+      "t": 15.000017725,
+      "sent": 600,
+      "echoed": 602,
+      "received": 120200,
+      "disconnects": 0,
+      "connected": 200
+    },
+    {
+      "t": 16.000015173,
+      "sent": 600,
+      "echoed": 600,
+      "received": 120018,
+      "disconnects": 0,
+      "connected": 200
+    },
+    {
+      "t": 17.000014189,
+      "sent": 600,
+      "echoed": 600,
+      "received": 119944,
+      "disconnects": 0,
+      "connected": 200
+    },
+    {
+      "t": 18.000033712,
+      "sent": 600,
+      "echoed": 598,
+      "received": 119882,
+      "disconnects": 0,
+      "connected": 200
+    },
+    {
+      "t": 19.000011314,
+      "sent": 600,
+      "echoed": 600,
+      "received": 119946,
+      "disconnects": 0,
+      "connected": 200
+    },
+    {
+      "t": 20.000203316,
+      "sent": 600,
+      "echoed": 601,
+      "received": 120094,
+      "disconnects": 0,
+      "connected": 200
+    },
+    {
+      "t": 21.000587482,
+      "sent": 0,
+      "echoed": 3,
+      "received": 664,
+      "disconnects": 0,
+      "connected": 200
+    }
+  ]
+}

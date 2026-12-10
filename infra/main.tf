@@ -41,6 +41,14 @@ resource "aws_security_group" "pixelcanvas" {
     cidr_blocks = [var.my_ip]
   }
 
+  ingress {
+    description = "all traffic between our instances (load generator to server box)"
+    from_port   = 0
+    to_port     = 0
+    protocol    = "-1"
+    self        = true
+  }
+
   egress {
     from_port   = 0
     to_port     = 0
@@ -68,5 +76,27 @@ resource "aws_instance" "pixelcanvas" {
 
   tags = {
     Name = "pixelcanvas"
+  }
+}
+
+# separate box for the load tester, so it doesn't compete with the servers for CPU
+resource "aws_instance" "loadgen" {
+  count                  = var.loadgen ? 1 : 0
+  ami                    = data.aws_ami.al2023.id
+  instance_type          = var.instance_type
+  key_name               = var.key_name
+  vpc_security_group_ids = [aws_security_group.pixelcanvas.id]
+
+  root_block_device {
+    volume_size = 20
+  }
+
+  user_data = templatefile("${path.module}/loadgen_user_data.sh", {
+    repo_url = var.repo_url
+    branch   = var.branch
+  })
+
+  tags = {
+    Name = "pixelcanvas-loadgen"
   }
 }

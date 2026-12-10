@@ -70,7 +70,7 @@ go run ./cmd/loadtest -rollback-at 4s -redis localhost:6379 ...   # undo everyth
 
 - Clients are spread round-robin across `-servers`. Writes go anywhere in `-region` (default chunk 0,0), or only to `-hot` pixels.
 - Reports echo latency (sender gets its own pixel back), delivery latency (any client gets it), writes/s, deliveries/s, disconnects/reconnects, and convergence. `not_echoed` counts writes that never came back: rejected as stale in lww mode, or lost.
-- `-csv` writes per-second sent/echoed/received/connected, which is useful for watching recovery when a server is killed.
+- `-csv` writes a time series (every `-sample`, default 1s) of sent/echoed/received per second, disconnects and connected clients, which is useful for watching recovery when a server is killed.
 - With `-reconnect` (on by default), a dropped client moves to the next server and reloads the region over HTTP. Clients also reload when they get a `rollback` message.
 - Handles batched broadcasts and reports events per frame.
 - Exits with status 2 if any client didn't converge. Raise `ulimit -n` for large `-clients`.

@@ -23,3 +23,7 @@ docker run --rm --network host -v $PWD:/src -w /src golang:1.27-alpine \
   go run ./cmd/loadtest -servers ws://localhost/ws -clients 50 -duration 10s
 CONFLICT_MODE=lww docker compose up -d --build --scale server=2   # change config: rerun compose
 ```
+
+`terraform apply` also starts a second instance, the load generator, for running
+`experiments/run.sh` inside AWS; see [experiments/README.md](../experiments/README.md#on-aws-numbers-for-the-report).
+Skip it with `-var="loadgen=false"`.

@@ -35,7 +35,10 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-const redisTimeout = 2 * time.Second // per-message budget for Redis calls
+const (
+	redisTimeout    = 2 * time.Second // per-call budget for Redis calls
+	publishAttempts = 3
+)
 
 // embedding PixelEvent flattens its fields into the same JSON object
 type pixelMessage struct {
@@ -255,7 +258,7 @@ func (s *Server) handleMessage(c *Client, raw []byte) {
 
 		out, _ := json.Marshal(pixelMessage{Type: "pixel", PixelEvent: ev})
 		cc, _ := locate(ev.X, ev.Y)
-		if err := s.bc.Publish(ctx, cc, out); err != nil {
+		if err := s.publishSaved(cc, out); err != nil {
 			// pixel is saved; other clients will get it on their next reload
 			log.Printf("publish pixel: %v", err)
 		}
@@ -263,6 +266,22 @@ func (s *Server) handleMessage(c *Client, raw []byte) {
 	default:
 		s.sendError(c, "unknown message type "+strconv.Quote(msg.Type))
 	}
+}
+
+// publishSaved broadcasts an already-saved write. It gets its own timeout, separate from the
+// write's, and retries, since a failure here leaves clients without a pixel that is in Redis.
+func (s *Server) publishSaved(cc ChunkCoord, msg []byte) error {
+	var err error
+	for attempt := 0; attempt < publishAttempts; attempt++ {
+		ctx, cancel := context.WithTimeout(context.Background(), redisTimeout)
+		err = s.bc.Publish(ctx, cc, msg)
+		cancel()
+		if err == nil {
+			return nil
+		}
+		time.Sleep(time.Duration(attempt+1) * 50 * time.Millisecond)
+	}
+	return err
 }
 
 func (s *Server) sendError(c *Client, text string) {

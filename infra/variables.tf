@@ -36,3 +36,9 @@ variable "servers" {
   type    = number
   default = 2
 }
+
+# second instance for running experiments/run.sh from inside AWS
+variable "loadgen" {
+  type    = bool
+  default = true
+}
