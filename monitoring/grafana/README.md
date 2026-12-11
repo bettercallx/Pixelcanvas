@@ -56,6 +56,4 @@ You can also edit panels in the Grafana UI (`allowUiUpdates` is on), but those e
 ## Troubleshooting
 
 - **Dashboard is not listed**: check `docker compose --profile monitoring logs grafana | grep provisioning.dashboard`. `can't read dashboard provisioning files ... no such file or directory` means `provisioning/dashboards/` is missing, either from your checkout or, on EC2, from the pushed branch (the instance clones the branch).
-- **Panels say "No data"**: first make sure something is happening (see above). Then open http://localhost:9090/targets: every server should be **UP**. Check the time range at the top right and that the Server dropdown is not empty.
 - **Data source errors**: Grafana must reach Prometheus at `http://prometheus:9090`, which only exists with `--profile monitoring`.
-- **Grafana exits with code 139 at startup**: seen with `grafana/grafana:12.1.0` on Docker Desktop for Mac (arm64), even with no config. The compose file uses `12.2.0`, which ran there. If you change the version, check `docker run --rm grafana/grafana:<tag>` stays up and prints log lines before relying on it.

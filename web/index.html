@@ -13,6 +13,10 @@
     <span class="title">PixelCanvas</span>
     <span id="status" class="status" data-state="connecting">connecting</span>
     <span id="coords" class="coords"></span>
+    <!-- shown by timeline.js once /api/me says this browser is logged in as admin -->
+    <button id="history-toggle" class="hud-btn" aria-expanded="false" aria-controls="history-bar" hidden>History</button>
+    <a id="admin-link" class="hud-btn" href="/admin" hidden>Admin</a>
+    <button id="admin-logout" class="hud-btn" hidden>Log out</button>
     <button id="stats-toggle" class="hud-btn" aria-expanded="false" aria-controls="stats">Stats</button>
   </header>
 
@@ -26,9 +30,31 @@
   <!-- live numbers from Prometheus via /api/stats; filled in by stats.js while open -->
   <aside id="stats" class="stats" hidden aria-label="Live server stats"></aside>
 
+  <!-- History mode: scrub back through recent changes and roll back; driven by timeline.js -->
+  <section id="history-bar" class="history" hidden aria-label="Canvas history">
+    <div class="history-row">
+      <button id="history-back" class="hud-btn" title="One change earlier (left arrow)" aria-label="One change earlier">&#9664;</button>
+      <input id="history-slider" type="range" min="0" max="0" step="1" value="0" aria-label="Moment in the canvas history">
+      <button id="history-fwd" class="hud-btn" title="One change later (right arrow)" aria-label="One change later">&#9654;</button>
+    </div>
+    <div class="history-row">
+      <span id="history-when" class="history-when"></span>
+      <span class="history-spacer"></span>
+      <button id="history-restore" class="hud-btn danger">Restore this version</button>
+      <span id="history-confirm" class="history-confirm" hidden>
+        <span id="history-confirm-text"></span>
+        <button id="history-yes" class="hud-btn danger">Restore</button>
+        <button id="history-no" class="hud-btn">Back</button>
+      </span>
+      <button id="history-close" class="hud-btn" title="Close (Esc)">Close</button>
+    </div>
+    <div id="history-note" class="history-note"></div>
+  </section>
+
   <div id="toast" class="toast" role="status"></div>
 
   <script src="/static/app.js"></script>
   <script src="/static/stats.js"></script>
+  <script src="/static/timeline.js"></script>
 </body>
 </html>

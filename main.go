@@ -51,7 +51,15 @@ func main() {
 		log.Fatal(err)
 	}
 
-	srv := &Server{canvas: canvas, resolver: resolver, policy: policy, hub: hub, bc: bc, rollback: rollback, stats: NewStatsService(cfg.PrometheusURL)}
+	auth, err := NewAuthFromEnv(cfg.AdminPasswordHash, cfg.SessionSecret)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if auth == nil {
+		log.Printf("admin login is off (ADMIN_PASSWORD_HASH is not set): history and rollback are unavailable")
+	}
+
+	srv := &Server{canvas: canvas, resolver: resolver, policy: policy, hub: hub, bc: bc, rollback: rollback, stats: NewStatsService(cfg.PrometheusURL), events: eventLog, auth: auth}
 	r := gin.Default()
 	srv.Routes(r)
 

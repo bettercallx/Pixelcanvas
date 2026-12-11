@@ -5,6 +5,10 @@
 // GET  /api/chunk/:cx/:cy   raw RGB bytes of one chunk   -> application/octet-stream, chunkBytes long
 //                           header X-Canvas-Seq: global seq at read time
 // POST /api/chunks          open a chunk {"cx":1,"cy":0} -> 201 / 403 not allowed / 409 already open / 507 max chunks
+// GET  /api/events          admin only: recent changes, oldest first, for the History slider -> {"events":[...],"limit":2000,"more":bool}; ?limit=N (max 10000)
+// POST /api/rollback        admin only: {"target_id":"<event id>"} restores the canvas to just after that event
+// POST /api/login, POST /api/logout, GET /api/me   admin session, see auth_handlers.go
+// GET  /admin               the login page
 // GET  /api/stats           live numbers from Prometheus -> see Stats in stats.go; 503 if PROMETHEUS_URL is unset or Prometheus is down
 // GET  /ws                  websocket upgrade
 //
@@ -71,6 +75,8 @@ type Server struct {
 	bc       Broadcaster
 	rollback *ReverseUndoRollback
 	stats    *StatsService // nil when PROMETHEUS_URL is not set
+	events   *EventLog     // read side of the event log, for GET /api/events
+	auth     *Auth         // nil when ADMIN_PASSWORD_HASH is not set: admin routes then answer 403
 }
 
 func (s *Server) Routes(r *gin.Engine) {
@@ -80,8 +86,13 @@ func (s *Server) Routes(r *gin.Engine) {
 	r.GET("/api/chunks", s.listChunks)
 	r.GET("/api/chunk/:cx/:cy", s.getChunk)
 	r.POST("/api/chunks", s.addChunk)
-	r.POST("/api/rollback", s.rollbackCanvas)
+	r.POST("/api/rollback", s.requireAdmin(), s.rollbackCanvas)
 	r.GET("/api/stats", s.getStats)
+	r.GET("/api/events", s.requireAdmin(), s.getEvents)
+	r.POST("/api/login", s.login)
+	r.POST("/api/logout", s.logout)
+	r.GET("/api/me", s.me)
+	r.StaticFile("/admin", "./web/admin.html")
 	r.GET("/ws", s.serveWS)
 	r.GET("/metrics", metricsHandler())
 }
@@ -104,6 +115,24 @@ func (s *Server) getStats(c *gin.Context) {
 	}
 	c.Header("Cache-Control", "no-store")
 	c.JSON(http.StatusOK, st)
+}
+
+func (s *Server) getEvents(c *gin.Context) {
+	if s.events == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "event log is not available"})
+		return
+	}
+	limit := clampHistoryLimit(c.Query("limit"))
+	ctx, cancel := context.WithTimeout(c.Request.Context(), redisTimeout)
+	defer cancel()
+
+	newestFirst, err := s.events.RevRange(ctx, "+", "-", int64(limit))
+	if err != nil {
+		internalError(c, err)
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	c.JSON(http.StatusOK, buildHistory(newestFirst, limit))
 }
 
 func (s *Server) listChunks(c *gin.Context) {
