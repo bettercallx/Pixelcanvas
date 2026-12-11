@@ -160,3 +160,66 @@ html, body {
 .stats th:first-child, .stats td:first-child { text-align: left; }
 .stats td { text-align: right; padding: 2px 0; }
 .stats-foot { margin-top: 10px; font-size: 11px; color: #6b6b76; }
+
+/* ---- History mode (timeline.js) ---- */
+.hud-btn:disabled { opacity: 0.45; cursor: default; }
+.hud-btn.danger { background: #b91c1c; border-color: #b91c1c; color: #fff; }
+.hud-btn.danger:disabled { background: #b91c1c; }
+
+.history {
+  position: fixed;
+  bottom: 76px; /* above the palette */
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(620px, calc(100vw - 24px));
+  padding: 10px 12px;
+  background: rgba(255, 255, 255, 0.95);
+  border-radius: 12px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+  font-variant-numeric: tabular-nums;
+}
+.history[hidden], .history-confirm[hidden], .hud-btn[hidden] { display: none; }
+.history-row { display: flex; align-items: center; gap: 8px; }
+.history-row + .history-row { margin-top: 8px; }
+.history input[type="range"] { flex: 1; min-width: 0; accent-color: #0083c7; }
+.history-when { font-weight: 600; }
+.history-spacer { flex: 1; }
+.history-confirm { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.history-note { margin-top: 6px; font-size: 12px; color: #6b6b76; }
+.history-note:empty { display: none; }
+
+/* ---- admin login (admin.html) and admin buttons ---- */
+a.hud-btn { text-decoration: none; color: inherit; display: inline-block; }
+.hud-btn.primary { background: #1f1f24; border-color: #1f1f24; color: #fff; }
+.hud-btn[hidden] { display: none; }
+
+.login-card {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(360px, calc(100vw - 24px));
+  padding: 20px;
+  background: #fff;
+  border-radius: 12px;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.15);
+}
+.login-card h1 { margin: 0 0 8px; font-size: 20px; }
+.login-card label { display: block; margin-bottom: 12px; font-size: 13px; color: #6b6b76; }
+.login-card input {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  padding: 8px 10px;
+  border: 1px solid rgba(0, 0, 0, 0.2);
+  border-radius: 6px;
+  font: inherit;
+  color: #1f1f24;
+}
+.login-card form[hidden], .login-actions[hidden] { display: none; }
+.login-actions { display: flex; gap: 8px; align-items: center; }
+.login-msg { min-height: 1.4em; margin: 0 0 12px; color: #1f1f24; }
+.login-msg.error { color: #b91c1c; }
+.login-card .hud-btn { padding: 8px 14px; }
+.login-foot { margin: 14px 0 0; font-size: 12px; }
+.login-foot a { color: #6b6b76; }

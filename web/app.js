@@ -26,6 +26,7 @@ let ws = null;
 let retries = 0;
 let hover = null; // pixel under the mouse
 let dirty = true; // redraw on the next frame
+let preview = null; // History mode (timeline.js): { visible(ch), canvasFor(ch) }; null = show the live canvas
 
 const chunkKey = (cx, cy) => cx + ":" + cy;
 const floorDiv = (a, b) => Math.floor(a / b);
@@ -149,14 +150,17 @@ function handle(msg) {
   switch (msg.type) {
     case "pixel":
       applyPixel(msg);
+      if (PixelApp.onLiveChange) PixelApp.onLiveChange();
       break;
     case "batch": // BROADCAST_BATCH_MS > 0: the same messages, in order
       msg.events.forEach(handle);
       break;
     case "chunk_added":
       addChunk(msg.cx, msg.cy);
+      if (PixelApp.onLiveChange) PixelApp.onLiveChange();
       break;
     case "rollback":
+      if (PixelApp.onRollback) PixelApp.onRollback(); // leave History mode first, the canvas is about to change
       toast("The canvas was rolled back");
       reload();
       break;
@@ -214,6 +218,7 @@ function draw() {
 
   const shown = []; // [chunk, top-left on screen] for chunks on screen
   for (const ch of chunks.values()) {
+    if (preview && !preview.visible(ch)) continue; // History mode: this chunk wasn't open yet at the chosen moment
     const p = toScreen(ch.cx * CHUNK, ch.cy * CHUNK);
     if (p.x < w && p.y < h && p.x + size > 0 && p.y + size > 0) shown.push([ch, p]);
   }
@@ -228,11 +233,11 @@ function draw() {
   for (const [, p] of shown) ctx.fillRect(p.x, p.y, size, size);
   ctx.restore();
   for (const [ch, p] of shown) {
-    if (ch.loaded) ctx.drawImage(ch.canvas, p.x, p.y, size, size);
+    if (ch.loaded) ctx.drawImage((preview && preview.canvasFor(ch)) || ch.canvas, p.x, p.y, size, size);
   }
 
   if (view.scale >= GRID_MIN_SCALE) drawGrid(w, h, size, shown);
-  if (hover) drawHover(size);
+  if (hover && !preview) drawHover(size);
 }
 
 // thin lines between pixels of open chunks, fading in as you zoom so they never hide the drawing
@@ -338,7 +343,7 @@ board.addEventListener("wheel", (e) => {
 }, { passive: false });
 
 function click(sx, sy) {
-  if (!CHUNK) return;
+  if (!CHUNK || preview) return; // History mode is view-only
   const p = toWorld(sx, sy);
   const x = Math.floor(p.x), y = Math.floor(p.y);
   const area = areaAt(x, y);
@@ -382,6 +387,18 @@ function toast(text) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => toastEl.classList.remove("show"), 3000);
 }
+
+// small surface for other scripts (timeline.js) so they don't reach into this file's variables
+const PixelApp = {
+  get chunks() { return chunks; },
+  get chunkSize() { return CHUNK; },
+  setPreview(p) { preview = p; dirty = true; },
+  redraw() { dirty = true; },
+  toast,
+  reload,
+  onLiveChange: null, // called after a live pixel / chunk_added arrives
+  onRollback: null,   // called when any client rolled the canvas back
+};
 
 // ---- start
 

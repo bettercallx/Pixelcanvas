@@ -27,7 +27,7 @@ go test ./...                     # uses in-memory miniredis
 TEST_REDIS_ADDR=localhost:6390 go test ./...   # same tests on a real, throwaway Redis (they FLUSHDB it)
 ```
 
-Config is via env vars: `PORT`, `SERVER_ID`, `REDIS_ADDR`, `MAX_CHUNKS`, `CHUNK_POLICY` (adjacent|free), `BROADCAST_MODE` (global), `CONFLICT_MODE` (sequencer|lww), `BROADCAST_BATCH_MS` (0 = send each event at once; >0 = each client gets one `{"type":"batch","events":[...]}` frame per interval).
+Config is via env vars: `PORT`, `SERVER_ID`, `REDIS_ADDR`, `MAX_CHUNKS`, `CHUNK_POLICY` (adjacent|free), `BROADCAST_MODE` (global), `CONFLICT_MODE` (sequencer|lww), `BROADCAST_BATCH_MS` (0 = send each event at once; >0 = each client gets one `{"type":"batch","events":[...]}` frame per interval). `ADMIN_PASSWORD_HASH` and `SESSION_SECRET` switch on the admin login that history and rollback need; see [Admin login](#admin-login-history-and-rollback).
 
 ## Run with Docker (Redis + N servers + Nginx)
 
@@ -61,6 +61,71 @@ Each server serves `/metrics` (blocked at Nginx). Every series has a `server_id`
 The **Stats** button (top left of the page) opens a panel with players online, pixels/s, frames/s, p50/p95/p99 latencies, write results and a per-server table, refreshed every 2 s while it is open.
 
 Browsers can't read `/metrics` (blocked at Nginx, one replica each), so `GET /api/stats` asks Prometheus (`PROMETHEUS_URL`, set to `http://prometheus:9090` in `docker-compose.yml`) and returns one JSON summary, cached for 1 s however many tabs are open. Without `--profile monitoring` it answers 503 and the panel says how to start Prometheus. Locally: `PROMETHEUS_URL=http://localhost:9090 go run .`. Queries are in `stats.go`.
+
+## Admin login (history and rollback)
+
+Rolling the canvas back is admin-only. There is one account, username `admin`. Its password is stored only as a bcrypt hash in the environment: there is no user database.
+
+### Set it up
+
+1. Make the two values (type the password when asked; at least 12 characters):
+
+   ```
+   go run ./cmd/hashpw
+   ```
+
+   To keep the typed password hidden: `stty -echo; go run ./cmd/hashpw; stty echo`.
+
+2. Copy `.env.example` to `.env` and paste in the two lines it printed. **Keep the single quotes around the hash**: it contains `$` characters, and Docker Compose would otherwise treat them as variables and corrupt the hash. `.env` is in `.gitignore`; never commit it.
+
+   ```
+   ADMIN_PASSWORD_HASH='$2a$10$...'
+   SESSION_SECRET=<64 hex characters>
+   ```
+
+   Whatever hash is in a deployment's `.env` decides which password works there. Developers can share one hash (and its password); `SESSION_SECRET` can differ per environment, and should be different in production.
+
+3. Start as usual. Docker Compose reads `.env` by itself:
+
+   ```
+   docker compose --profile monitoring up --build --scale server=2
+   ```
+
+   Without Docker: `set -a; source .env; set +a; go run .`
+
+Then open `http://localhost/admin`, log in, and the **History** button appears at the top of the canvas page.
+
+### History
+
+The **History** button opens a bar at the bottom of the canvas page. Drag the slider, or use the arrow buttons or left/right keys, to see the canvas as it was after any of the last 2000 changes. It is a read-only preview: drawing is off while it is open, and nothing changes for other users.
+
+**Restore this version** asks for a confirmation, then calls `POST /api/rollback` with the chosen event's id. That undoes everything after that point **for everyone**, and the undone changes can't be brought back. All open pages reload when the rollback is published. Esc or **Close** leaves History mode without changing anything.
+
+- `GET /api/events?limit=N` (default 2000, max 10000) returns the recent log entries, oldest first (`history.go`). Each pixel entry has the colour before and after, so the page steps back and forth locally by repainting only the pixels that changed (`web/timeline.js`). Scrubbing never calls the server.
+- The preview is a frozen copy taken when you open it. Changes made by other people while it is open aren't drawn; the bar counts them. Close and reopen to refresh.
+- The slider only covers history since the last rollback. `ReverseUndoRollback` stops with an "unsupported event" error when a rollback marker lies between the target and now, so older points aren't offered.
+
+### How the login works
+
+- `POST /api/rollback` and `GET /api/events` need an admin session. Everything else (drawing, viewing, `/api/stats`) is unchanged and public.
+- A login sets a signed cookie (`HttpOnly`, `SameSite=Strict`, valid for 4 hours, `Secure` when served over HTTPS). It is signed with `SESSION_SECRET`, so every server replica accepts it without sharing any state. `SESSION_SECRET` must be the same on all replicas of one deployment; compose passes the same value to each.
+- A session can't be revoked early, only by changing `SESSION_SECRET` (which logs everybody out). Log out clears the cookie in that browser. Changing the password does not end existing sessions.
+- After 5 failed logins from one address within a minute, further attempts get HTTP 429 for a minute. The count is kept per server replica, so with N replicas an attacker gets up to N times that.
+- If `ADMIN_PASSWORD_HASH` is empty, admin is off: History and rollback are unavailable to everyone (HTTP 403), and the server logs that at startup. A hash that isn't valid bcrypt, or a `SESSION_SECRET` shorter than 32 characters, stops the server at startup with a message saying what's wrong.
+
+### On AWS
+
+`.env` isn't in git, so the instance has to be given it by hand. Steps: [infra/README.md](infra/README.md#admin-login-history-and-rollback).
+
+### Limits
+
+- **The site is served over plain HTTP.** The admin password and cookie cross the network unencrypted, so anyone on the path could read them. Use a password you use nowhere else, and avoid logging in over networks you don't trust, until Nginx serves HTTPS (which needs a domain name for a normal certificate).
+- It is one shared account with no audit trail. The log doesn't record who rolled back.
+- Rollbacks can't be undone.
+
+### Tests
+
+`go test -race -run 'Auth|Login|Verify|Session|Limiter' ./...` covers token signing and expiry, tampered tokens, and the guess limit. `go test -run History ./...` covers the history endpoint's conversion and limits. `node webtest/timeline.core.test.js` and `node webtest/timeline.ui.test.js` cover the History slider logic and the button gating. The rollback test logs in first and also checks that rollback without a session gets 401.
 
 ## Deployment
 
@@ -126,7 +191,7 @@ The stream ID is the global sequence number. Order by it, not by `timestamp`.
 
 Each entry has both `color` and `prev_color`, so either rollback style works:
 - Replay (planned): start from the nearest snapshot and apply `color` forward up to the target ID. Snapshots are not built yet.
-- Reverse undo: walk newest first and set each pixel back to `prev_color`.
+- Reverse undo: walk newest first and set each pixel back to `prev_color`. This is what the server does (`rollback_reverse.go`), triggered by `POST /api/rollback`, which needs an [admin login](#admin-login-history-and-rollback).
 
 ## Tech Stack
 - Go + Gin

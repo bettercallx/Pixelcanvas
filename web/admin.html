@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PixelCanvas admin</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <main class="login-card">
+    <h1>Admin</h1>
+    <p id="admin-msg" class="login-msg" role="status">Checking...</p>
+
+    <form id="login-form" hidden>
+      <label>Username
+        <input id="login-user" name="username" value="admin" autocomplete="username" required>
+      </label>
+      <label>Password
+        <input id="login-pass" name="password" type="password" autocomplete="current-password" required autofocus>
+      </label>
+      <button id="login-submit" class="hud-btn primary" type="submit">Log in</button>
+    </form>
+
+    <div id="logged-in" class="login-actions" hidden>
+      <a class="hud-btn primary" href="/">Back to the canvas</a>
+      <button id="login-logout" class="hud-btn" type="button">Log out</button>
+    </div>
+    <p class="login-foot"><a href="/">Back to the canvas</a></p>
+  </main>
+  <script src="/static/admin.js"></script>
+</body>
+</html>

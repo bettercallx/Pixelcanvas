@@ -38,6 +38,18 @@ func TestRollbackBroadcastReachesAllWebSocketClients(t *testing.T) {
 		t.Fatalf("Broadcaster Start: %v", err)
 	}
 
+	// Rollback is admin-only: log in the way a browser would, to get a session token.
+	auth, err := NewAuth(strings.Repeat("s", minSecretLen), func(u, p string) bool {
+		return u == adminUsername && p == "test-password"
+	})
+	if err != nil {
+		t.Fatalf("NewAuth: %v", err)
+	}
+	adminToken, err := auth.Login(adminUsername, "test-password", "test")
+	if err != nil {
+		t.Fatalf("admin login: %v", err)
+	}
+
 	// Build the HTTP server.
 	srv := &Server{
 		canvas:   canvas,
@@ -45,6 +57,7 @@ func TestRollbackBroadcastReachesAllWebSocketClients(t *testing.T) {
 		hub:      hub,
 		bc:       bc,
 		rollback: rollback,
+		auth:     auth,
 	}
 
 	gin.SetMode(gin.TestMode)
@@ -124,11 +137,23 @@ func TestRollbackBroadcastReachesAllWebSocketClients(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	resp, err := http.Post(
-		httpServer.URL+"/api/rollback",
-		"application/json",
-		bytes.NewReader(body),
-	)
+	// Without the admin cookie the endpoint must refuse and change nothing.
+	denied, err := http.Post(httpServer.URL+"/api/rollback", "application/json", bytes.NewReader(body))
+	if err != nil {
+		t.Fatalf("POST /api/rollback without login: %v", err)
+	}
+	denied.Body.Close()
+	if denied.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("rollback without login: HTTP %d, want %d", denied.StatusCode, http.StatusUnauthorized)
+	}
+
+	req, err := http.NewRequest(http.MethodPost, httpServer.URL+"/api/rollback", bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.AddCookie(&http.Cookie{Name: adminCookie, Value: adminToken})
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatalf("POST /api/rollback: %v", err)
 	}
