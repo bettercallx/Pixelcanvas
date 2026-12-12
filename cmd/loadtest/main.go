@@ -16,6 +16,7 @@ import (
 	"log"
 	"math/rand"
 	"net/http"
+	"net/http/cookiejar"
 	"net/url"
 	"os"
 	"strconv"
@@ -52,6 +53,7 @@ type config struct {
 
 	rollbackAt time.Duration // >0: roll back to the start of the test this long into drawing
 	redisAddr  string        // read to find the rollback target
+	adminPass  string        // rollback is admin-only
 }
 
 type sentKey struct {
@@ -130,6 +132,7 @@ func parseFlags() config {
 	flag.BoolVar(&c.verbose, "v", false, "log per-client errors")
 	flag.DurationVar(&c.rollbackAt, "rollback-at", 0, "if >0, roll back everything drawn so far at this point in the test (needs -redis)")
 	flag.StringVar(&c.redisAddr, "redis", "", "Redis address, used to find the rollback target")
+	flag.StringVar(&c.adminPass, "admin-password", os.Getenv("ADMIN_PASSWORD"), "admin password for -rollback-at (default $ADMIN_PASSWORD)")
 	flag.Parse()
 
 	c.servers = strings.Split(servers, ",")
@@ -146,8 +149,8 @@ func parseFlags() config {
 	if c.sample <= 0 {
 		log.Fatal("-sample must be > 0")
 	}
-	if c.rollbackAt > 0 && c.redisAddr == "" {
-		log.Fatal("-rollback-at needs -redis")
+	if c.rollbackAt > 0 && (c.redisAddr == "" || c.adminPass == "") {
+		log.Fatal("-rollback-at needs -redis and -admin-password")
 	}
 	return c
 }
@@ -617,13 +620,37 @@ func latestEventID(ctx context.Context, addr string) (string, error) {
 	return msgs[0].ID, nil
 }
 
+// adminClient logs in and returns a client that sends the session cookie
+func (lt *loadTest) adminClient(ctx context.Context) (*http.Client, error) {
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{Jar: jar, Timeout: 30 * time.Second}
+	body, _ := json.Marshal(map[string]string{"username": "admin", "password": lt.cfg.adminPass})
+	req, _ := http.NewRequestWithContext(ctx, "POST", lt.httpBase(0)+"/api/login", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("login: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		msg, _ := io.ReadAll(resp.Body)
+		return nil, fmt.Errorf("login: %d %s", resp.StatusCode, strings.TrimSpace(string(msg)))
+	}
+	return client, nil
+}
+
 func (lt *loadTest) rollback(ctx context.Context, rb *rollbackResult) {
+	client, err := lt.adminClient(ctx)
+	if err != nil {
+		rb.Error = err.Error()
+		return
+	}
 	log.Printf("rolling back to %s", rb.Target)
 	body, _ := json.Marshal(map[string]string{"target_id": rb.Target})
 	req, _ := http.NewRequestWithContext(ctx, "POST", lt.httpBase(0)+"/api/rollback", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	start := time.Now()
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := client.Do(req)
 	rb.DurationMs = ms(time.Since(start))
 	if err != nil {
 		rb.Error = err.Error()
