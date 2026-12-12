@@ -1,6 +1,24 @@
 # Pixelcanvas
 
-A distributed collaborative pixel canvas
+A shared pixel canvas that many people draw on at once in the browser, served by several Go servers behind a load balancer.
+
+We built it to study the problems that appear once a real-time app runs on more than one server:
+
+- **Ordering concurrent writes.** Two people paint the same pixel through different servers at the same time. We compare a central Redis sequence number with Lamport-clock last-writer-wins.
+- **Fan-out.** Every pixel goes to every connected browser. We measure how far that scales with more servers, and whether batching broadcasts helps.
+- **Failure.** When a server dies mid-session, its users have to reconnect and catch up without losing or garbling the canvas.
+- **History.** Every change is logged, so an admin can roll the whole canvas back to an earlier point.
+
+The stack is Go (Gin, gorilla/websocket), Redis (Lua scripts, Pub/Sub, Streams), Nginx, Docker Compose, Terraform on AWS EC2, and Prometheus with Grafana. A load tester in `cmd/loadtest` drives the experiments.
+
+## Submission
+
+| graded part | where |
+|---|---|
+| Code | this repository: the server is the Go package at the root, the browser client is in `web/`, and the load tester is in `cmd/loadtest/`. Commit and PR history show how it was built. |
+| Project management | TODO |
+| Experiments report (PDF) | TODO. The experiment code is in [experiments/](experiments/) and the raw results are in [results/](results/). |
+| Slides (PDF) | [docs/slides.pdf](docs/slides.pdf) |
 
 ## Architecture
 
@@ -143,7 +161,7 @@ Two servers can write the same pixel at once. Redis applies them in one order, b
 - Sequencer: one central place decides a total order; clients converge to exactly Redis' apply order.
 - LWW: the result doesn't depend on the order writes arrive (a per-pixel LWW register, a simple CRDT). A write that arrives with an older stamp than the stored one is dropped (no broadcast, no log entry). `SERVER_ID` must be unique per server in this mode.
 - `GET /api/chunk/:cx/:cy` returns `X-Canvas-Seq`. In sequencer mode, a client that loads a chunk should ignore pixel events with `seq` at or below that number, because they're already in the bytes.
-- Rollback in lww mode: pixels it restores need fresh stamps, bigger than the ones stored, or the restore writes will be dropped.
+- Rollback writes the restored colours straight into a new canvas version, without going through conflict resolution, and keeps the stored lww stamps. Later writes are still compared against those stamps, and Lamport clocks only move forward, so new writes still win.
 
 ## Load testing
 
@@ -153,7 +171,7 @@ Two servers can write the same pixel at once. Redis applies them in one order, b
 go run ./cmd/loadtest -servers ws://localhost:8080/ws,ws://localhost:8081/ws -clients 200 -rate 1 -duration 30s
 go run ./cmd/loadtest -hot 1 ...            # every write hits one pixel (worst-case contention)
 go run ./cmd/loadtest -json out.json -csv series.csv ...
-go run ./cmd/loadtest -rollback-at 4s -redis localhost:6379 ...   # undo everything drawn in the first 4s, mid-test
+ADMIN_PASSWORD=... go run ./cmd/loadtest -rollback-at 4s -redis localhost:6379 ...   # 4s in, undo everything this test drew
 ```
 
 - Clients are spread round-robin across `-servers`. Writes go anywhere in `-region` (default chunk 0,0), or only to `-hot` pixels.
@@ -161,7 +179,19 @@ go run ./cmd/loadtest -rollback-at 4s -redis localhost:6379 ...   # undo everyth
 - `-csv` writes a time series (every `-sample`, default 1s) of sent/echoed/received per second, disconnects and connected clients, which is useful for watching recovery when a server is killed.
 - With `-reconnect` (on by default), a dropped client moves to the next server and reloads the region over HTTP. Clients also reload when they get a `rollback` message.
 - Handles batched broadcasts and reports events per frame.
+- `-rollback-at` rolls back to the newest event in the log when the test starts, so draw something first on a fresh canvas. Rollback is admin-only: it logs in with `-admin-password` (default `$ADMIN_PASSWORD`).
 - Exits with status 2 if any client didn't converge. Raise `ulimit -n` for large `-clients`.
+
+## Experiments
+
+`experiments/run.sh` runs the four experiments against the compose stack, on EC2 or a laptop, and `experiments/summarize.py` turns the results into tables and plots. How to run them: [experiments/README.md](experiments/README.md).
+
+Results from EC2 (two c5.large instances, 200 clients, every setting run 3 times, commit `b49a087`) are in [results/summary.md](results/summary.md), with plots in [results/plots/](results/plots/). In short:
+
+- **Scaling (exp1):** one server falls behind at about 400 writes/s and two at about 600. With four, p99 stays at 227 ms at 600 writes/s, where one server is at 3.5 s.
+- **Conflict resolution (exp2):** latency is the same in both modes. With everyone on one pixel, lww drops 5–15% of writes because a newer write already won; the sequencer drops none.
+- **Batching (exp3):** without batching, latency collapses above about 600 writes/s. With batching, median latency stays near the batch interval at every load tested.
+- **Failover (exp4):** killing one of two servers drops its clients, which reconnect through Nginx in 123–149 ms (median). Every client still ends up matching Redis.
 
 ## API
 
@@ -170,34 +200,52 @@ go run ./cmd/loadtest -rollback-at 4s -redis localhost:6379 ...   # undo everyth
 | `GET /api/chunks` | open chunks `[{"cx":0,"cy":0}]` |
 | `GET /api/chunk/:cx/:cy` | raw RGB bytes of one chunk |
 | `POST /api/chunks` `{"cx":1,"cy":0}` | open a chunk (201 / 403 / 409 / 507) |
+| `GET /api/config` | `{"chunk_size":N}` |
+| `GET /api/stats` | live stats summary from Prometheus (503 without `--profile monitoring`) |
+| `POST /api/rollback` `{"target_id":"<event id>"}` | admin only: restore the canvas to just after that event |
+| `GET /api/events?limit=N` | admin only: recent events, for History |
+| `POST /api/login`, `POST /api/logout`, `GET /api/me` | admin session, see [Admin login](#admin-login-history-and-rollback) |
+| `GET /metrics` | Prometheus metrics, per server (blocked at Nginx) |
 | `GET /ws` | WebSocket |
 
 WebSocket messages are JSON with a `type`:
 - send: `{"type":"pixel","x":10,"y":-3,"color":"#ff8800"}`
-- receive: `pixel` (same fields + `user_id`, `timestamp`, and `seq` or `lamport`/`server_id`), `chunk_added`, `error`
+- receive:
+  - `pixel`: the same fields, plus `user_id`, `timestamp`, and `seq` (sequencer) or `lamport`/`server_id` (lww)
+  - `batch`: `{"type":"batch","events":[...]}`, the same messages in order, when `BROADCAST_BATCH_MS` > 0
+  - `chunk_added`: `{"type":"chunk_added","cx":1,"cy":0}`
+  - `rollback`: `{"type":"rollback","target_id":"..."}`; reload the canvas
+  - `error`: `{"type":"error","message":"..."}`
 
-## Adding rollback
+## Event log and rollback
 
-Every change is in the Redis Stream `canvas:events`:
+Every change is appended to the Redis Stream `canvas:events`:
 
 ```
 <id>  type=pixel x=10 y=10 color=#0000ff prev_color=#ff0000 user_id=... timestamp=... seq=42   (or lamport=17 server_id=s1)
 <id>  type=chunk_added cx=0 cy=1
+<id>  type=rollback target_id=<id>
 ```
 
-Read it with `NewEventLog(rdb).Range(...)` / `.RevRange(...)` in `eventlog.go`.
+The stream ID gives the global order, so order by it, not by `timestamp`. `eventlog.go` reads it.
 
-The stream ID is the global sequence number. Order by it, not by `timestamp`.
+`POST /api/rollback` undoes everything after `target_id` (`rollback_reverse.go`):
 
-Each entry has both `color` and `prev_color`, so either rollback style works:
-- Replay (planned): start from the nearest snapshot and apply `color` forward up to the target ID. Snapshots are not built yet.
-- Reverse undo: walk newest first and set each pixel back to `prev_color`. This is what the server does (`rollback_reverse.go`), triggered by `POST /api/rollback`, which needs an [admin login](#admin-login-history-and-rollback).
+1. It takes a Redis lock (`rollback_lock.go`), so only one rollback runs at a time. Pixel writes are refused with an error while it's held.
+2. It copies the canvas into a new version (`canvas:v<N>:...`, `canvas_version.go`) and works on the copy, so readers never see a half-finished rollback.
+3. It walks the log newest first, setting each pixel back to its `prev_color` and removing chunks that were added.
+4. In one Redis script, it makes the copy the active version and appends a `rollback` event to the log.
+5. It broadcasts `{"type":"rollback"}` and every client reloads the canvas.
+
+A rollback can't go back past an earlier rollback event (it stops with an "unsupported event" error), and it can't be undone.
 
 ## Tech Stack
 - Go + Gin
 - WebSocket (gorilla/websocket)
-- Redis (state + Pub/Sub + Streams)
+- Redis (state, Lua scripts, Pub/Sub, Streams)
 - Nginx (load balancer)
+- Docker Compose, Terraform on AWS EC2
+- Prometheus + Grafana
 
 ## Team
 - Xiang Li
