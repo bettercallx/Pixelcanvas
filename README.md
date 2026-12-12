@@ -1,6 +1,24 @@
 # Pixelcanvas
 
-A distributed collaborative pixel canvas
+A shared pixel canvas that many people draw on at once in the browser, served by several Go servers behind a load balancer.
+
+We built it to study the problems that appear once a real-time app runs on more than one server:
+
+- **Ordering concurrent writes.** Two people paint the same pixel through different servers at the same time. We compare a central Redis sequence number with Lamport-clock last-writer-wins.
+- **Fan-out.** Every pixel goes to every connected browser. We measure how far that scales with more servers, and whether batching broadcasts helps.
+- **Failure.** When a server dies mid-session, its users have to reconnect and catch up without losing or garbling the canvas.
+- **History.** Every change is logged, so an admin can roll the whole canvas back to an earlier point.
+
+The stack is Go (Gin, gorilla/websocket), Redis (Lua scripts, Pub/Sub, Streams), Nginx, Docker Compose, Terraform on AWS EC2, and Prometheus with Grafana. A load tester in `cmd/loadtest` drives the experiments.
+
+## Submission
+
+| graded part | where |
+|---|---|
+| Code | this repository: the server is the Go package at the root, the browser client is in `web/`, and the load tester is in `cmd/loadtest/`. Commit and PR history show how it was built. |
+| Project management | TODO |
+| Experiments report (PDF) | TODO. The experiment code is in [experiments/](experiments/) and the raw results are in [results/](results/). |
+| Slides (PDF) | [docs/slides.pdf](docs/slides.pdf) |
 
 ## Architecture
 
@@ -224,8 +242,10 @@ A rollback can't go back past an earlier rollback event (it stops with an "unsup
 ## Tech Stack
 - Go + Gin
 - WebSocket (gorilla/websocket)
-- Redis (state + Pub/Sub + Streams)
+- Redis (state, Lua scripts, Pub/Sub, Streams)
 - Nginx (load balancer)
+- Docker Compose, Terraform on AWS EC2
+- Prometheus + Grafana
 
 ## Team
 - Xiang Li
