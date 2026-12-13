@@ -3,6 +3,7 @@
 ```
 experiments/run.sh exp1|exp2|exp3|exp4|all
 python3 experiments/summarize.py results  # tables in results/summary.md, plots in results/plots/
+python3 experiments/report_figures.py results  # 300 dpi figures for the report in results/plots/report/
 ```
 
 Each run starts a fresh stack (fresh Redis too), runs `cmd/loadtest`, and saves `results/<exp>/<run>.json` and `.csv`.
