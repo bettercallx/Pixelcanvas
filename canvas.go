@@ -27,13 +27,6 @@ type Canvas struct {
 	maxChunks int
 }
 
-// openChunk queues "fill the chunk white (only if it has no data yet) and mark it open" on p.
-// Callers run it inside TxPipelined so other servers never see one step without the other.
-func openChunk(ctx context.Context, p redis.Pipeliner, cc ChunkCoord) {
-	p.SetNX(ctx, cc.key(), whiteChunk, 0)
-	p.SAdd(ctx, chunksSetKey, cc.member())
-}
-
 // NewCanvas opens chunk (0,0) on first start
 func NewCanvas(ctx context.Context, rdb *redis.Client, maxChunks int) (*Canvas, error) {
 	c := &Canvas{rdb: rdb, maxChunks: maxChunks}

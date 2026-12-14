@@ -26,14 +26,94 @@ The stack is Go (Gin, gorilla/websocket), Redis (Lua scripts, Pub/Sub, Streams),
 
 The canvas is infinite, split into square chunks (`ChunkSize` in `chunk.go`, 16×16; the browser and load tester read it from `GET /api/config`). Each chunk is one Redis key (3 bytes RGB per pixel).
 
-### Pixel flow
+Servers keep no canvas state. Redis holds the canvas, decides the order of writes, fans events out to every server (Pub/Sub) and logs every change (Stream).
 
+### Drawing a pixel
+
+The sender draws its pixel only when the broadcast comes back, so every browser applies writes in Redis' order.
+
+```mermaid
+sequenceDiagram
+    participant B1 as Browser A
+    participant N as Nginx
+    participant S1 as Server 1
+    participant R as Redis
+    participant S2 as Server 2
+    participant B2 as Browser B
+
+    B1->>N: WS {"type":"pixel",x,y,color}
+    N->>S1: forward (least_conn)
+    Note over S1: readPump → handleMessage<br/>set user_id, timestamp
+    S1->>R: EVAL Lua (atomic)
+    Note over R: check rollback lock<br/>check chunk open<br/>INCR seq<br/>SETRANGE pixel<br/>XADD canvas:events
+    R-->>S1: seq
+    S1->>R: PUBLISH pixels {pixel, seq}
+    R-->>S1: message
+    R-->>S2: message
+    S1->>B1: hub → writePump
+    S2->>B2: hub → writePump
+    Note over B1,B2: draw only if seq > stored seq
 ```
-browser --WebSocket--> server (handleMessage)
-  -> ConflictResolver: Lua script in Redis, atomic: check chunk open, stamp/compare order, write, log to canvas events
-  -> Publish pixels
-  -> every subscriber -> hub -> its browsers
+
+### Opening the page and reconnecting
+
+The browser connects the WebSocket before loading chunks, so no event falls between the snapshot and the stream. Events that arrive while a chunk loads are queued, then replayed, skipping those already in the bytes (`seq` ≤ `X-Canvas-Seq`). Pub/Sub keeps no messages, so after a reconnect the browser reloads everything.
+
+```mermaid
+sequenceDiagram
+    participant B as Browser
+    participant S as Server
+    participant R as Redis
+
+    B->>S: GET /api/config
+    S-->>B: {chunk_size: 16}
+    B->>S: WS /ws (connect first)
+    Note over B: events now arrive,<br/>queued in pending until chunk loads
+    B->>S: GET /api/chunks
+    S->>R: SMEMBERS canvas:v{N}:chunks
+    S-->>B: [{0,0},{1,0}]
+    par each chunk
+        B->>S: GET /api/chunk/cx/cy
+        S->>R: Lua: GET chunk bytes + GET canvas:seq (atomic)
+        S-->>B: RGB bytes + X-Canvas-Seq: 100
+    end
+    Note over B: draw bytes, baseSeq = 100<br/>replay pending: skip seq ≤ 100, apply the rest
+
+    Note over B,S: connection lost
+    B-->>B: retry after 1s, 2s, 4s … max 10s
+    B->>S: WS /ws (reconnect)
+    Note over B: reload all chunks (Pub/Sub missed events are gone)
 ```
+
+### Opening a chunk
+
+Like pixels, the new chunk appears for the opener only when the `chunk_added` broadcast comes back.
+
+```mermaid
+sequenceDiagram
+    participant B as Browser
+    participant S as Server
+    participant R as Redis
+    participant O as Other browsers
+
+    B->>S: POST /api/chunks {cx:1, cy:0}
+    S->>R: policy: any neighbor open?
+    alt not adjacent
+        S-->>B: 403
+    end
+    S->>R: WATCH, check lock / open / count
+    S->>R: MULTI: SET white chunk, SADD chunks, XADD chunk_added, EXEC
+    alt full / already open / rollback
+        S-->>B: 507 / 409 / error
+    end
+    S->>R: PUBLISH chunk_added
+    R-->>S: to every server
+    S-->>B: chunk_added
+    S-->>O: chunk_added
+    Note over B,O: addChunk → GET /api/chunk/1/0
+```
+
+Rollback has its own diagram under [Event log and rollback](#event-log-and-rollback).
 
 ## Run locally
 
@@ -236,6 +316,58 @@ The stream ID gives the global order, so order by it, not by `timestamp`. `event
 3. It walks the log newest first, setting each pixel back to its `prev_color` and removing chunks that were added.
 4. In one Redis script, it makes the copy the active version and appends a `rollback` event to the log.
 5. It broadcasts `{"type":"rollback"}` and every client reloads the canvas.
+
+The lock lives in Redis because the servers share nothing else. It is a lease (10 s, renewed every 3 s) so a crashed server can't freeze the canvas forever, and it holds a random token so a server whose lease ran out can't renew or release someone else's lock.
+
+```mermaid
+sequenceDiagram
+    participant A as Admin browser
+    participant S1 as Server 1
+    participant R as Redis
+    participant S2 as Server 2
+    participant U as User browser
+
+    A->>S1: POST /api/login (password)
+    S1-->>A: signed session cookie
+    A->>S1: POST /api/rollback {target_id} + cookie
+    Note over S1: requireAdmin checks cookie signature
+
+    S1->>R: SET canvas:rollback_lock token NX PX 10s
+    R-->>S1: OK (else the rollback fails: one is already running)
+    loop every 3s while working
+        S1->>R: renew lock if token matches
+    end
+
+    U->>S2: draw pixel
+    S2->>R: Lua: lock exists?
+    R-->>S2: -1 (rejected)
+    S2-->>U: error "canvas rollback is in progress"
+
+    S1->>R: clone active v1 → staging v2
+    S1->>R: XREVRANGE events newer than target
+    loop each event, newest first
+        alt pixel
+            S1->>R: SETRANGE v2 pixel = prev_color
+        else chunk_added
+            S1->>R: DEL v2 chunk, SREM from v2 chunks
+        end
+    end
+
+    S1->>R: Lua: token still mine? active still v1?<br/>SET active_version = v2, XADD rollback event
+    alt success
+        S1->>R: DEL lock (if token matches)
+        S1->>R: PUBLISH pixels {"type":"rollback"}
+        R-->>S1: message
+        R-->>S2: message
+        S2-->>U: rollback
+        Note over U: toast + reload all chunks from v2
+        S1-->>A: 200 rolled_back
+    else any step failed (defer)
+        S1->>R: discard staging v2
+        S1->>R: DEL lock (if token matches)
+        S1-->>A: 4xx / 500
+    end
+```
 
 A rollback can't go back past an earlier rollback event (it stops with an "unsupported event" error), and it can't be undone.
 
