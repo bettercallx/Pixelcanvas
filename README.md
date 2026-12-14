@@ -2,6 +2,8 @@
 
 A shared pixel canvas that many people draw on at once in the browser, served by several Go servers behind a load balancer.
 
+<img src="Assets/canvas.png" alt="PixelCanvas in the browser" width="700">
+
 We built it to study the problems that appear once a real-time app runs on more than one server:
 
 - **Ordering concurrent writes.** Two people paint the same pixel through different servers at the same time. We compare a central Redis sequence number with Lamport-clock last-writer-wins.
