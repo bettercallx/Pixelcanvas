@@ -241,6 +241,44 @@ Two servers can write the same pixel at once. Redis applies them in one order, b
 - Sequencer: one central place decides a total order; clients converge to exactly Redis' apply order.
 - LWW: the result doesn't depend on the order writes arrive (a per-pixel LWW register, a simple CRDT). A write that arrives with an older stamp than the stored one is dropped (no broadcast, no log entry). `SERVER_ID` must be unique per server in this mode.
 - `GET /api/chunk/:cx/:cy` returns `X-Canvas-Seq`. In sequencer mode, a client that loads a chunk should ignore pixel events with `seq` at or below that number, because they're already in the bytes.
+
+Two writes to the same pixel at the same moment, in each mode:
+
+- **Sequencer:** both are stored and both are broadcast, with `seq` 5 and 6. The one that reached Redis last wins.
+- **LWW:** the bigger stamp wins, whichever arrives first. The loser is dropped in Redis and never broadcast, so its sender never sees it.
+
+```mermaid
+sequenceDiagram
+    participant B1 as Browser A
+    participant S1 as Server s1 (clock 4)
+    participant R as Redis
+    participant S2 as Server s2 (clock 6)
+    participant B2 as Browser B
+
+    par same pixel, same moment
+        B1->>S1: pixel red
+        Note over S1: Tick → lamport 5
+    and
+        B2->>S2: pixel blue
+        Note over S2: Tick → lamport 7
+    end
+    S2->>R: Lua: (7,s2) beats stored stamp?
+    Note over R: yes → write blue,<br/>HSET clock = 7:s2, XADD
+    R-->>S2: {1} won
+    S1->>R: Lua: (5,s1) beats stored stamp?
+    Note over R: no, 5 < 7 → nothing written
+    R-->>S1: {0, "7:s2"}
+    Note over S1: Observe(7): next Tick is 8<br/>ErrStaleWrite: no broadcast, no log
+    S2->>R: PUBLISH {blue, lamport 7, server_id s2}
+    R-->>S1: message → Observe(7)
+    R-->>S2: message
+    S1->>B1: blue
+    S2->>B2: blue
+    Note over B1: red is never echoed<br/>(loadtest counts it as not_echoed)
+```
+
+With a sequencer, red would have reached Redis last and won. LWW drops it instead, because s1's clock was behind, which is why exp2 shows lww dropping writes on a hot pixel. Equal Lamport values are broken by `server_id`, so every server and browser picks the same winner.
+
 - Rollback writes the restored colours straight into a new canvas version, without going through conflict resolution, and keeps the stored lww stamps. Later writes are still compared against those stamps, and Lamport clocks only move forward, so new writes still win.
 
 ## Load testing
