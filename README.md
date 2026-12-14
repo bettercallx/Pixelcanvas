@@ -19,6 +19,7 @@ The stack is Go (Gin, gorilla/websocket), Redis (Lua scripts, Pub/Sub, Streams),
 | Project management | [docs/project-management.md](docs/project-management.md) |
 | Experiments report (PDF) | [PixelCanvas_ Experiments Report.pdf](PixelCanvas_%20Experiments%20Report.pdf) |
 | Slides (PDF) | [docs/PixelCanvas.pdf](docs/PixelCanvas.pdf) |
+| Community engagement | [Piazza post](https://piazza.com/class/mtjky38bxxi60o/post/1192) |
 
 ## Architecture
 
