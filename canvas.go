@@ -1,4 +1,4 @@
-// an infinite canvas split into 64x64 chunks stored in Redis
+// an infinite canvas split into 16x16 chunks stored in Redis(768bytes)
 package main
 
 import (
