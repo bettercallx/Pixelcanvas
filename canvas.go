@@ -1,4 +1,4 @@
-// an infinite canvas split into 64x64 chunks stored in Redis
+// an infinite canvas split into 16x16 chunks stored in Redis(768bytes)
 package main
 
 import (
@@ -25,13 +25,6 @@ var whiteChunk = bytes.Repeat([]byte{0xff}, chunkBytes)
 type Canvas struct {
 	rdb       *redis.Client
 	maxChunks int
-}
-
-// openChunk queues "fill the chunk white (only if it has no data yet) and mark it open" on p.
-// Callers run it inside TxPipelined so other servers never see one step without the other.
-func openChunk(ctx context.Context, p redis.Pipeliner, cc ChunkCoord) {
-	p.SetNX(ctx, cc.key(), whiteChunk, 0)
-	p.SAdd(ctx, chunksSetKey, cc.member())
 }
 
 // NewCanvas opens chunk (0,0) on first start

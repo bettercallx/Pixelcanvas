@@ -88,16 +88,6 @@ local seq = redis.call('GET', KEYS[2]) or '0'
 return {1, data, seq}
 `)
 
-var listChunksVersionScript = redis.NewScript(`
-local version = redis.call('GET', KEYS[1])
-if not version then
-  return redis.error_reply('canvas active version is not initialized')
-end
-
-local key = 'canvas:v' .. version .. ':chunks'
-return redis.call('SMEMBERS', key)
-`)
-
 // cloneActiveCanvasVersion creates a complete copy of the active canvas
 // under a new version and returns the new version number.
 //
