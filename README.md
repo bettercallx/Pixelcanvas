@@ -20,7 +20,7 @@ The stack is Go (Gin, gorilla/websocket), Redis (Lua scripts, Pub/Sub, Streams),
 | Code | this repository: the server is the Go package at the root, the browser client is in `web/`, and the load tester is in `cmd/loadtest/`. Commit and PR history show how it was built. |
 | Project management | [docs/project-management.md](docs/project-management.md) |
 | Experiments report (PDF) | [PixelCanvas_ Experiments Report.pdf](PixelCanvas_%20Experiments%20Report.pdf) |
-| Slides (PDF) | [docs/PixelCanvas.pdf](docs/PixelCanvas.pdf) |
+| Slides (PDF) | [docs/PixelCanvas_newest.pdf](docs/PixelCanvas_newest.pdf) |
 | Community engagement | [Piazza post](https://piazza.com/class/mtjky38bxxi60o/post/1192) |
 
 ## Architecture
